@@ -863,6 +863,24 @@ std::unique_ptr<Dynarmic::A32::Jit> ARM_Dynarmic::MakeJit() {
     config.processor_id = GetID();
     config.global_monitor = &exclusive_monitor.monitor;
 
+#ifdef __SWITCH__
+    constexpr std::size_t MiB = 1024 * 1024;
+    if (!current_page_table) {
+        config.code_cache_size = 8 * MiB;
+    } else {
+        config.code_cache_size = (GetID() == 0 ? 128 : 48) * MiB;
+    }
+    if (config.code_cache_size > 48 * MiB) {
+        try {
+            return std::make_unique<Dynarmic::A32::Jit>(config);
+        } catch (const std::bad_alloc&) {
+            LOG_WARNING(Core_ARM11, "Not enough memory for a {} MiB code cache.",
+                        config.code_cache_size / MiB);
+            config.code_cache_size = 48 * MiB;
+        }
+    }
+#endif
+
     return std::make_unique<Dynarmic::A32::Jit>(config);
 }
 

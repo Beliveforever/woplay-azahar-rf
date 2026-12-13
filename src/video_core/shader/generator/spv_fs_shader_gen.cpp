@@ -144,7 +144,7 @@ void FragmentModule::WriteDepth() {
         depth = gl_frag_coord_z;
         return;
     }
-    if (config.framebuffer.depthmap_enable == Pica::RasterizerRegs::DepthBuffering::WBuffering) {
+    if (config.framebuffer.UsesInterpolatedWDepth()) {
         // With W-buffering the depth is (z / w * scale + offset) * w = z * scale + offset * w,
         // linear in the clip coordinates: the vertex stage works it out at the vertices
         // (ATTRIBUTE_W_DEPTH) and it comes here interpolated with perspective, which is the same
@@ -156,7 +156,20 @@ void FragmentModule::WriteDepth() {
     const Id z_over_w{OpFNegate(f32_id, gl_frag_coord_z)};
     const Id depth_scale{GetShaderDataMember(f32_id, ConstS32(2))};
     const Id depth_offset{GetShaderDataMember(f32_id, ConstS32(3))};
-    depth = OpFma(f32_id, z_over_w, depth_scale, depth_offset);
+    if (config.framebuffer.depth_from_fragcoord) {
+        const Id scaled = OpFMul(f32_id, z_over_w, depth_scale);
+        depth = OpFAdd(f32_id, scaled, depth_offset);
+        Decorate(scaled, spv::Decoration::NoContraction);
+        Decorate(depth, spv::Decoration::NoContraction);
+        if (config.framebuffer.depthmap_enable == Pica::RasterizerRegs::DepthBuffering::WBuffering) {
+            const Id reciprocal_w{OpLoad(
+                f32_id, OpAccessChain(input_pointer_id, gl_frag_coord_id, ConstU32(3u)))};
+            depth = OpFDiv(f32_id, depth, reciprocal_w);
+        }
+        depth = OpFClamp(f32_id, depth, ConstF32(0.f), ConstF32(1.f));
+    } else {
+        depth = OpFma(f32_id, z_over_w, depth_scale, depth_offset);
+    }
     OpStore(gl_frag_depth_id, depth);
 }
 
@@ -1927,8 +1940,7 @@ void FragmentModule::DefineEntryPoint() {
     if (use_fragment_shader_barycentric) {
         interface_ids.push_back(gl_bary_coord_id);
     }
-    if (config.framebuffer.depthmap_enable == Pica::RasterizerRegs::DepthBuffering::WBuffering &&
-        !config.framebuffer.depth_from_viewport) {
+    if (config.framebuffer.UsesInterpolatedWDepth()) {
         interface_ids.push_back(w_depth_id);
     }
 
@@ -1996,8 +2008,7 @@ void FragmentModule::DefineInterface() {
         normquat_id = DefineInput(vec_ids.Get(4), 6);
     }
     view_id = DefineInput(vec_ids.Get(3), 7);
-    if (config.framebuffer.depthmap_enable == Pica::RasterizerRegs::DepthBuffering::WBuffering &&
-        !config.framebuffer.depth_from_viewport) {
+    if (config.framebuffer.UsesInterpolatedWDepth()) {
         w_depth_id = DefineInput(f32_id, ATTRIBUTE_W_DEPTH);
     }
     color_id = DefineOutput(vec_ids.Get(4), 0);

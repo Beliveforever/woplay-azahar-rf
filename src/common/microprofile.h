@@ -8,6 +8,10 @@
 // external sampling profilers like "Very Sleepy", and will improve performance somewhat.
 // #define MICROPROFILE_ENABLED 0
 
+#ifdef __SWITCH__
+#define MICROPROFILE_ENABLED 0
+#endif
+
 // Customized Citra settings.
 // This file wraps the MicroProfile header so that these are consistent everywhere.
 #define MICROPROFILE_WEBSERVER 0

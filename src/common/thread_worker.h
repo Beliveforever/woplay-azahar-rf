@@ -73,7 +73,62 @@ public:
         for (std::size_t i = 0; i < num_workers; ++i) {
             threads.emplace_back(lambda, i);
         }
+#ifdef __SWITCH__
+        std::scoped_lock lock{registry_mutex};
+        next_worker = first_worker;
+        first_worker = this;
+#endif
     }
+
+#ifdef __SWITCH__
+    ~StatefulThreadWorker() {
+        std::scoped_lock lock{registry_mutex};
+        auto** link = &first_worker;
+        while (*link != this) {
+            link = &(*link)->next_worker;
+        }
+        *link = next_worker;
+    }
+
+    // A service can outlive its manager through a guest session reference.
+    // Drain its tasks while the service dependencies are still available.
+    void DrainAndJoin() {
+        WaitForRequests();
+        for (auto& thread : threads) {
+            thread.request_stop();
+        }
+        threads.clear();
+    }
+
+    // Called once after the emulation and network threads have joined. HBL
+    // reuses this process, so even an idle thread's stack must be unmapped.
+    template <typename Report>
+    static std::size_t JoinRemaining(Report report) {
+        std::size_t count = 0;
+        for (;;) {
+            std::vector<std::jthread> pending;
+            std::string name;
+            {
+                std::scoped_lock lock{registry_mutex};
+                auto* worker = first_worker;
+                while (worker && worker->threads.empty()) {
+                    worker = worker->next_worker;
+                }
+                if (!worker) {
+                    return count;
+                }
+                name = worker->thread_name;
+                pending.swap(worker->threads);
+            }
+            report(name, pending.size());
+            count += pending.size();
+            for (auto& thread : pending) {
+                thread.request_stop();
+            }
+            // Destroy (join) outside the registry lock.
+        }
+    }
+#endif
 
     StatefulThreadWorker& operator=(const StatefulThreadWorker&) = delete;
     StatefulThreadWorker(const StatefulThreadWorker&) = delete;
@@ -122,6 +177,11 @@ public:
     }
 
 private:
+#ifdef __SWITCH__
+    inline static std::mutex registry_mutex;
+    inline static StatefulThreadWorker* first_worker{};
+    StatefulThreadWorker* next_worker{};
+#endif
     std::queue<Task> requests;
     std::mutex queue_mutex;
     std::condition_variable_any condition;

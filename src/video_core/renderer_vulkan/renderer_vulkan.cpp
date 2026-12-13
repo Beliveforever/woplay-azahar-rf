@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include "common/assert.h"
 #include "common/diagnostics.h"
 #include "common/hash.h"
@@ -19,6 +20,16 @@
 #include "video_core/pica/pica_core.h"
 #include "video_core/post_processing.h"
 #include "video_core/renderer_vulkan/renderer_vulkan.h"
+#ifdef AZAHAR_WOPLAY_MODULE
+#include "citra_switch/woplay_layout.h"
+namespace Core11::Cast {
+bool wantsFrame();
+void frame(const std::uint32_t*, const std::uint32_t*);
+}
+#endif
+#ifdef AZAHAR_WOPLAY_MODULE
+#include "citra_switch/woplay_effects.h"
+#endif
 #include "video_core/renderer_vulkan/vk_memory_util.h"
 #include "video_core/renderer_vulkan/vk_shader_util.h"
 
@@ -377,6 +388,9 @@ RendererVulkan::~RendererVulkan() {
     main_present_window.WaitPresent();
     device.waitIdle();
 
+#ifdef AZAHAR_WOPLAY_MODULE
+    device.destroyPipeline(overlay_pipeline);
+#endif
     device.destroyShaderModule(present_vertex_shader);
     for (u32 i = 0; i < PRESENT_PIPELINES; i++) {
         device.destroyPipeline(present_pipelines[i]);
@@ -483,11 +497,10 @@ std::optional<std::vector<vk::ClearRect>> RendererVulkan::UncoveredParts(
         parts = std::move(rest);
     };
     // (The one below may be seen through the one above)
-    const bool swapped = Settings::values.swap_screen.GetValue();
-    if (layout.top_screen_enabled && (!swapped || layout.top_opacity >= 1)) {
+    if (layout.top_screen_enabled && layout.top_opacity >= 1) {
         take_out(layout.top_screen);
     }
-    if (layout.bottom_screen_enabled && (swapped || layout.bottom_opacity >= 1)) {
+    if (layout.bottom_screen_enabled && layout.bottom_opacity >= 1) {
         take_out(layout.bottom_screen);
     }
     std::vector<vk::ClearRect> rects;
@@ -512,6 +525,9 @@ void RendererVulkan::PrepareDraw(Frame* frame, const Layout::FramebufferLayout& 
         (Settings::values.screen_upscaling.GetValue() != Settings::ScreenUpscaling::Filter &&
          current_pipeline == 0);
     const auto present_set = present_heap.Commit();
+#ifdef AZAHAR_WOPLAY_MODULE
+    game_screens = present_set;
+#endif
     for (u32 index = 0; index < screen_infos.size(); index++) {
         // (A screen that is averaged for being shown smaller is read through the filter whatever
         // the setting: its samples lie between two pixels of the image to take both, see
@@ -520,7 +536,12 @@ void RendererVulkan::PrepareDraw(Frame* frame, const Layout::FramebufferLayout& 
         const bool filtered = linear || Supersamples(index, static_cast<float>(place.GetWidth()),
                                                      static_cast<float>(place.GetHeight()));
         update_queue.AddImageSampler(present_set, 0, index, screen_infos[index].image_view,
-                                     present_samplers[!filtered]);
+                                     present_samplers[!filtered]
+#ifdef AZAHAR_WOPLAY_MODULE
+                                     , screen_infos[index].upright ? vk::ImageLayout::eShaderReadOnlyOptimal
+                                                                   : vk::ImageLayout::eGeneral
+#endif
+                                     );
     }
 
     renderpass_cache.EndRendering();
@@ -629,6 +650,9 @@ void RendererVulkan::RenderToWindow(PresentWindow& window, const Layout::Framebu
     window.SetNativeScale(native_scale);
 #endif
     if (!Settings::values.use_skip_duplicate_frames.GetValue() ||
+#if defined(__SWITCH__) && !defined(HAVE_LIBRETRO)
+        restore_switch_game_frame ||
+#endif
         Core::PerfStats::game_frames_updated) {
         const bool direct = window.DrawsIntoSwapchain();
         Frame* frame = window.GetRenderFrame();
@@ -672,12 +696,154 @@ void RendererVulkan::RenderToWindow(PresentWindow& window, const Layout::Framebu
             scheduler.Flush(frame->render_ready);
         }
         window.Present(frame, composing_vblank);
+#if defined(__SWITCH__) && !defined(HAVE_LIBRETRO)
+        restore_switch_game_frame = false;
+#endif
         if ((secondaryWindowEnabled && isSecondaryWindow) || (!secondaryWindowEnabled)) {
             Core::PerfStats::game_frames_updated = false;
             screenRendered = true;
         }
     }
 }
+
+#if defined(__SWITCH__) && !defined(HAVE_LIBRETRO)
+void RendererVulkan::BeginSwitchMenu() {
+    renderpass_cache.EndRendering();
+    scheduler.Finish();
+    main_present_window.WaitPresent();
+    // The menu backend uploads textures directly on this queue. Retire all game presentation
+    // work before handing it over, including the copies submitted by the present thread.
+    instance.GetGraphicsQueue().waitIdle();
+}
+
+bool RendererVulkan::DrawSwitchMenu(u32 width, u32 height,
+                                    void (*draw)(VkCommandBuffer, void*), void* data) {
+    auto* frame = main_present_window.GetRenderFrame();
+    if (!frame) return false;
+    if (frame->width != width || frame->height != height) {
+        main_present_window.RecreateFrame(frame, width, height);
+    }
+
+    scheduler.Record([frame, draw, data](vk::CommandBuffer commands) {
+        const vk::ClearValue clear{.color = std::array{0.f, 0.f, 0.f, 1.f}};
+        const vk::RenderPassBeginInfo pass{
+            .renderPass = frame->renderpass,
+            .framebuffer = frame->framebuffer,
+            .renderArea = vk::Rect2D{{0, 0}, {frame->width, frame->height}},
+            .clearValueCount = 1,
+            .pClearValues = &clear,
+        };
+        commands.beginRenderPass(pass, vk::SubpassContents::eInline);
+        draw(commands, data);
+        commands.endRenderPass();
+    });
+    scheduler.Flush(frame->render_ready);
+    main_present_window.Present(frame);
+    // The caller owns the ImGui draw data. Record and submit before it can build another frame.
+    scheduler.WaitWorker();
+    main_present_window.WaitPresent();
+    return true;
+}
+
+void RendererVulkan::PresentSwitchMenu(const u32* rgba, u32 width, u32 height) {
+    // The Switch renderer copies these offscreen frames into its existing swapchain.
+    // The emulation thread has stopped submitting game work while the menu is visible.
+    const auto& layout = render_window.GetFramebufferLayout();
+    const auto extent = main_present_window.Extent();
+    const u32 output_width = extent.width ? extent.width : layout.width;
+    const u32 output_height = extent.height ? extent.height : layout.height;
+    auto* frame = main_present_window.GetRenderFrame();
+    if (frame->width != output_width || frame->height != output_height) {
+        main_present_window.WaitPresent();
+        scheduler.Finish();
+        main_present_window.RecreateFrame(frame, output_width, output_height);
+    }
+    const size_t size = static_cast<size_t>(output_width) * output_height * sizeof(u32);
+    const auto allocator = instance.GetAllocator();
+    if (size > frame->menu_size) {
+        if (frame->menu_buffer) {
+            vmaDestroyBuffer(allocator, frame->menu_buffer, frame->menu_allocation);
+            frame->menu_buffer = nullptr;
+            frame->menu_size = 0;
+        }
+        const VkBufferCreateInfo buffer_info{
+            .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
+            .size = size,
+            .usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+        };
+        const VmaAllocationCreateInfo allocation_info{
+            .flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
+                     VMA_ALLOCATION_CREATE_MAPPED_BIT,
+            .usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST,
+        };
+        VkBuffer buffer{};
+        VmaAllocationInfo mapping{};
+        if (vmaCreateBuffer(allocator, &buffer_info, &allocation_info, &buffer,
+                            &frame->menu_allocation, &mapping) != VK_SUCCESS) {
+            LOG_ERROR(Render_Vulkan, "Could not allocate a Switch menu upload buffer");
+            DrawScreens(frame, layout, false);
+            scheduler.Flush(frame->render_ready);
+            main_present_window.Present(frame);
+            return;
+        }
+        frame->menu_buffer = vk::Buffer{buffer};
+        frame->menu_pixels = mapping.pMappedData;
+        frame->menu_size = size;
+    }
+
+    const auto format = main_present_window.GetSurfaceFormat();
+    const bool bgra = format == vk::Format::eB8G8R8A8Unorm || format == vk::Format::eB8G8R8A8Srgb;
+    if (!bgra && width == output_width && height == output_height) {
+        std::memcpy(frame->menu_pixels, rgba, size);
+    } else {
+        auto* target = static_cast<u32*>(frame->menu_pixels);
+        for (u32 y = 0; y < output_height; ++y) {
+            const auto* row = rgba + (y * height / output_height) * width;
+            for (u32 x = 0; x < output_width; ++x) {
+                const u32 pixel = row[x * width / output_width];
+                target[y * output_width + x] =
+                    bgra ? (pixel & 0xff00ff00) | ((pixel & 0xff) << 16) | ((pixel >> 16) & 0xff)
+                         : pixel;
+            }
+        }
+    }
+    vmaFlushAllocation(allocator, frame->menu_allocation, 0, size);
+
+    renderpass_cache.EndRendering();
+    scheduler.Record([image = frame->image, buffer = frame->menu_buffer,
+                      output_width, output_height](vk::CommandBuffer cmdbuf) {
+        vk::ImageMemoryBarrier barrier{
+            .dstAccessMask = vk::AccessFlagBits::eTransferWrite,
+            .oldLayout = vk::ImageLayout::eUndefined,
+            .newLayout = vk::ImageLayout::eTransferDstOptimal,
+            .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+            .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+            .image = image,
+            .subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1},
+        };
+        const auto transfer = vk::PipelineStageFlagBits::eTransfer;
+        cmdbuf.pipelineBarrier(vk::PipelineStageFlagBits::eTopOfPipe, transfer, {}, {}, {}, barrier);
+        const vk::BufferImageCopy copy{
+            .imageSubresource = {vk::ImageAspectFlagBits::eColor, 0, 0, 1},
+            .imageExtent = {output_width, output_height, 1},
+        };
+        cmdbuf.copyBufferToImage(buffer, image, barrier.newLayout, copy);
+        barrier.srcAccessMask = vk::AccessFlagBits::eTransferWrite;
+        barrier.dstAccessMask = vk::AccessFlagBits::eTransferRead;
+        barrier.oldLayout = barrier.newLayout;
+        barrier.newLayout = vk::ImageLayout::eTransferSrcOptimal;
+        cmdbuf.pipelineBarrier(transfer, transfer, {}, {}, {}, barrier);
+    });
+    scheduler.Flush(frame->render_ready);
+    main_present_window.Present(frame);
+}
+
+void RendererVulkan::EndSwitchMenu() {
+    scheduler.Finish();
+    restore_switch_game_frame = true;
+    NotifyScreenChanged();
+}
+#endif
 
 void RendererVulkan::LoadFBToScreenInfo(const Pica::FramebufferConfig& framebuffer,
                                         ScreenInfo& screen_info, bool right_eye) {
@@ -790,7 +956,7 @@ void RendererVulkan::BuildLayouts() {
 }
 
 vk::Pipeline RendererVulkan::BuildPresentPipeline(vk::ShaderModule fragment_shader,
-                                                  bool blends) const {
+                                                  bool blends, bool source_alpha) const {
     const vk::VertexInputBindingDescription binding = {
         .binding = 0,
         .stride = sizeof(ScreenRectVertex),
@@ -840,8 +1006,8 @@ vk::Pipeline RendererVulkan::BuildPresentPipeline(vk::ShaderModule fragment_shad
 
     const vk::PipelineColorBlendAttachmentState colorblend_attachment = {
         .blendEnable = blends,
-        .srcColorBlendFactor = vk::BlendFactor::eConstantAlpha,
-        .dstColorBlendFactor = vk::BlendFactor::eOneMinusConstantAlpha,
+        .srcColorBlendFactor = source_alpha ? vk::BlendFactor::eSrcAlpha : vk::BlendFactor::eConstantAlpha,
+        .dstColorBlendFactor = source_alpha ? vk::BlendFactor::eOneMinusSrcAlpha : vk::BlendFactor::eOneMinusConstantAlpha,
         .colorBlendOp = vk::BlendOp::eAdd,
         .srcAlphaBlendFactor = vk::BlendFactor::eConstantAlpha,
         .dstAlphaBlendFactor = vk::BlendFactor::eOneMinusConstantAlpha,
@@ -1492,6 +1658,19 @@ void RendererVulkan::ApplySecondLayerOpacity(float alpha) {
     });
 }
 
+#ifdef AZAHAR_WOPLAY_MODULE
+static thread_local bool dual_capture = false;
+static Layout::DisplayOrientation DisplayAngle(const Layout::FramebufferLayout&) {
+    return dual_capture ? Layout::DisplayOrientation::Landscape :
+        static_cast<Layout::DisplayOrientation>(SwitchFrontend::DualScreen::config.rotation);
+}
+#else
+static constexpr bool dual_capture = false;
+static Layout::DisplayOrientation DisplayAngle(const Layout::FramebufferLayout& layout) {
+    return layout.is_rotated ? Layout::DisplayOrientation::Landscape : Layout::DisplayOrientation::Portrait;
+}
+#endif
+
 void RendererVulkan::DrawTopScreen(const Layout::FramebufferLayout& layout,
                                    const Common::Rectangle<u32>& top_screen) {
     if (!layout.top_screen_enabled) {
@@ -1505,8 +1684,7 @@ void RendererVulkan::DrawTopScreen(const Layout::FramebufferLayout& layout,
     const float top_screen_width = static_cast<float>(top_screen.GetWidth());
     const float top_screen_height = static_cast<float>(top_screen.GetHeight());
 
-    const auto orientation = layout.is_rotated ? Layout::DisplayOrientation::Landscape
-                                               : Layout::DisplayOrientation::Portrait;
+    const auto orientation = DisplayAngle(layout);
     draw_info.layer = 0;
     switch (layout.render_3d_mode) {
     case Settings::StereoRenderOption::Off: {
@@ -1562,8 +1740,7 @@ void RendererVulkan::DrawBottomScreen(const Layout::FramebufferLayout& layout,
     const float bottom_screen_width = static_cast<float>(bottom_screen.GetWidth());
     const float bottom_screen_height = static_cast<float>(bottom_screen.GetHeight());
 
-    const auto orientation = layout.is_rotated ? Layout::DisplayOrientation::Landscape
-                                               : Layout::DisplayOrientation::Portrait;
+    const auto orientation = DisplayAngle(layout);
 
     draw_info.layer = 0;
     switch (layout.render_3d_mode) {
@@ -1628,7 +1805,7 @@ void RendererVulkan::DrawScreens(Frame* frame, const Layout::FramebufferLayout& 
         layout.render_3d_mode == Settings::StereoRenderOption::ReverseInterlaced;
 
     std::optional<std::array<ScreenInfo, 3>> before_presets;
-    if (preset_runner->Active() && layout.render_3d_mode == Settings::StereoRenderOption::Off) {
+    if (!dual_capture && preset_runner->Active() && layout.render_3d_mode == Settings::StereoRenderOption::Off) {
         before_presets = screen_infos;
         current_pipeline = 0;
         RunShaderPresets(*frame, layout);
@@ -1648,18 +1825,20 @@ void RendererVulkan::DrawScreens(Frame* frame, const Layout::FramebufferLayout& 
     const auto& bottom_screen = layout.bottom_screen;
     draw_info.modelview = MakeOrthographicMatrix(layout.width, layout.height, frame_rotation);
 
-    // Apply the initial default opacity value; Needed to avoid flickering
-    ApplySecondLayerOpacity(1.0f);
+#ifdef AZAHAR_WOPLAY_MODULE
+    if (!dual_capture) DrawOverlay(false, layout);
+#endif
+    ApplySecondLayerOpacity(Settings::values.swap_screen.GetValue() ? layout.bottom_opacity : layout.top_opacity);
 
     if (!Settings::values.swap_screen.GetValue()) {
         DrawTopScreen(layout, top_screen);
-        if (layout.bottom_opacity < 1) {
+        if (layout.bottom_opacity != layout.top_opacity) {
             ApplySecondLayerOpacity(layout.bottom_opacity);
         }
         DrawBottomScreen(layout, bottom_screen);
     } else {
         DrawBottomScreen(layout, bottom_screen);
-        if (layout.top_opacity < 1) {
+        if (layout.top_opacity != layout.bottom_opacity) {
             ApplySecondLayerOpacity(layout.top_opacity);
         }
         DrawTopScreen(layout, top_screen);
@@ -1674,7 +1853,10 @@ void RendererVulkan::DrawScreens(Frame* frame, const Layout::FramebufferLayout& 
         }
     }
 
-    DrawCursor(layout);
+#ifdef AZAHAR_WOPLAY_MODULE
+    if (!dual_capture) DrawOverlay(true, layout);
+#endif
+    if (!dual_capture) DrawCursor(layout);
 
     scheduler.Record(
         [this, frame = drawn_frame, kind = isSecondaryWindow ? 1 : 0](vk::CommandBuffer cmdbuf) {
@@ -1692,10 +1874,51 @@ void RendererVulkan::DrawScreens(Frame* frame, const Layout::FramebufferLayout& 
     }
 }
 
+#ifdef AZAHAR_WOPLAY_MODULE
+void RendererVulkan::DrawOverlay(bool above, const Layout::FramebufferLayout& layout) {
+    const vk::ImageView image{WoEffects::Overlay(above)};
+    if (!image || !overlay_pipeline) return;
+    const auto set = present_heap.Commit();
+    for (u32 i = 0; i < screen_infos.size(); ++i)
+        update_queue.AddImageSampler(set, 0, i, image, present_samplers[0]);
+
+    const float width = static_cast<float>(layout.width);
+    const float height = static_cast<float>(layout.height);
+    const std::array vertices{
+        ScreenRectVertex(0, 0, 0, 0), ScreenRectVertex(width, 0, 1, 0),
+        ScreenRectVertex(0, height, 0, 1), ScreenRectVertex(width, height, 1, 1),
+    };
+    auto [dst, offset, invalidate] = vertex_buffer.Map(sizeof(vertices), 16);
+    std::memcpy(dst, vertices.data(), sizeof(vertices));
+    vertex_buffer.Commit(sizeof(vertices));
+    auto info = draw_info;
+    info.screen_id_l = 0;
+    info.screen_area = Common::MakeVec(0.f, 0.f, 0.f, 0.f);
+    scheduler.Record([this, info, offset = offset, set, previous = game_screens,
+                      frame = drawn_frame](vk::CommandBuffer cmd) {
+        if (!frame->framebuffer) return;
+        const auto point = vk::PipelineBindPoint::eGraphics;
+        cmd.bindDescriptorSets(point, *present_pipeline_layout, 0, set, {});
+        cmd.bindPipeline(point, overlay_pipeline);
+        cmd.pushConstants(*present_pipeline_layout, vk::ShaderStageFlagBits::eFragment |
+                          vk::ShaderStageFlagBits::eVertex, 0, sizeof(info), &info);
+        cmd.bindVertexBuffers(0, vertex_buffer.Handle(), {0});
+        cmd.draw(4, 1, static_cast<u32>(offset) / sizeof(ScreenRectVertex), 0);
+        cmd.bindDescriptorSets(point, *present_pipeline_layout, 0, previous, {});
+    });
+}
+#endif
+
 void RendererVulkan::LoadShaderPreset() {
+#ifdef AZAHAR_WOPLAY_MODULE
+    preset_runner->Load({});
+    if (!overlay_pipeline && (WoEffects::Overlay(true) || WoEffects::Overlay(false)))
+        overlay_pipeline = BuildPresentPipeline(present_shaders[0], true, true);
+#else
     const std::string& preset = Settings::values.shader_preset.GetValue();
     preset_runner->Load(preset.empty() ? std::string{}
                                        : VideoCore::GetShaderPresetFolder() + preset);
+#endif
 }
 
 void RendererVulkan::RunShaderPresets(const Frame& frame, const Layout::FramebufferLayout& layout) {
@@ -1704,8 +1927,7 @@ void RendererVulkan::RunShaderPresets(const Frame& frame, const Layout::Framebuf
     const float scale = std::sqrt(
         static_cast<float>(frame.width) * static_cast<float>(frame.height) /
         std::max(static_cast<float>(layout.width) * static_cast<float>(layout.height), 1.0f));
-    const auto orientation = layout.is_rotated ? Layout::DisplayOrientation::Landscape
-                                               : Layout::DisplayOrientation::Portrait;
+    const auto orientation = DisplayAngle(layout);
     // The screens' own images, read by the drawing that turns them upright
     const auto images = present_heap.Commit();
     for (u32 index = 0; index < screen_infos.size(); index++) {
@@ -1724,7 +1946,8 @@ void RendererVulkan::RunShaderPresets(const Frame& frame, const Layout::Framebuf
             static_cast<u32>(std::lround(std::abs(t.top - t.bottom) * info.image_width));
         const u32 along_height =
             static_cast<u32>(std::lround(std::abs(t.right - t.left) * info.image_height));
-        const bool portrait = orientation == Layout::DisplayOrientation::Portrait;
+        const bool portrait = orientation == Layout::DisplayOrientation::Portrait ||
+                              orientation == Layout::DisplayOrientation::PortraitFlipped;
         const u32 source_width = portrait ? along_width : along_height;
         const u32 source_height = portrait ? along_height : along_width;
         if (source_width == 0 || source_height == 0) {
@@ -1950,6 +2173,18 @@ void RendererVulkan::Compose() {
     const bool present_image = ShouldPresentImage();
     if (present_image) {
         PrepareRendertarget();
+#ifdef AZAHAR_WOPLAY_MODULE
+        if (Core11::Cast::wantsFrame()) {
+            static auto next = std::chrono::steady_clock::now();
+            const auto now = std::chrono::steady_clock::now();
+            if (now >= next) {
+                next = now + std::chrono::milliseconds(31);
+                static std::vector<u32> pixels(400*480);
+                if (CaptureDualScreen(pixels.data()))
+                    Core11::Cast::frame(pixels.data(), pixels.data()+400*240);
+            }
+        }
+#endif
         RenderScreenshot();
         if (main_present_window.DrawsIntoSwapchain()) {
             // What was drawn for the game is not to wait for an image of the display's
@@ -2289,16 +2524,27 @@ void RendererVulkan::RenderScreenshot() {
     }
 
     if (!TryRenderScreenshotWithHostMemory()) {
-        RenderScreenshotWithStagingCopy();
+        RenderScreenshotWithStagingCopy(settings.screenshot_framebuffer_layout, settings.screenshot_bits);
     }
 
     settings.screenshot_complete_callback(false);
 }
 
-void RendererVulkan::RenderScreenshotWithStagingCopy() {
-    const vk::Device device = instance.GetDevice();
+#ifdef AZAHAR_WOPLAY_MODULE
+bool RendererVulkan::CaptureDualScreen(u32* output) {
+    if (!screen_infos[0].image_view || !screen_infos[2].image_view) return false;
+    Layout::FramebufferLayout layout{400,480,true,true,{0,0,400,240},{40,240,360,480}};
+    layout.render_3d_mode = Settings::StereoRenderOption::Off;
+    dual_capture = true;
+    const bool copied = RenderScreenshotWithStagingCopy(layout, output);
+    dual_capture = false;
+    return copied;
+}
+#endif
 
-    const Layout::FramebufferLayout layout{settings.screenshot_framebuffer_layout};
+bool RendererVulkan::RenderScreenshotWithStagingCopy(const Layout::FramebufferLayout& layout,
+                                                     void* output) {
+    const vk::Device device = instance.GetDevice();
     const u32 width = layout.width;
     const u32 height = layout.height;
 
@@ -2325,8 +2571,8 @@ void RendererVulkan::RenderScreenshotWithStagingCopy() {
     VkResult result = vmaCreateBuffer(instance.GetAllocator(), &unsafe_buffer_info,
                                       &alloc_create_info, &unsafe_buffer, &allocation, &alloc_info);
     if (result != VK_SUCCESS) [[unlikely]] {
-        LOG_CRITICAL(Render_Vulkan, "Failed allocating texture with error {}", result);
-        UNREACHABLE();
+        LOG_ERROR(Render_Vulkan, "Failed allocating texture with error {}", result);
+        return false;
     }
 
     vk::Buffer staging_buffer{unsafe_buffer};
@@ -2334,7 +2580,9 @@ void RendererVulkan::RenderScreenshotWithStagingCopy() {
     Frame frame{};
     main_present_window.RecreateFrame(&frame, width, height);
 
+    auto* previous = drawn_frame;
     DrawScreens(&frame, layout, false);
+    drawn_frame = previous;
 
     scheduler.Record(
         [width, height, source_image = frame.image, staging_buffer](vk::CommandBuffer cmdbuf) {
@@ -2402,14 +2650,20 @@ void RendererVulkan::RenderScreenshotWithStagingCopy() {
 
     // Ensure the copy is fully completed before saving the screenshot
     scheduler.Finish();
+    const VkResult invalidate_result =
+        vmaInvalidateAllocation(instance.GetAllocator(), allocation, 0, staging_buffer_info.size);
+    if (invalidate_result != VK_SUCCESS) {
+        LOG_ERROR(Render_Vulkan, "Failed to invalidate screenshot staging memory: {}",
+                  vk::to_string(static_cast<vk::Result>(invalidate_result)));
+    }
 
     // Copy backing image data to the QImage screenshot buffer
-    std::memcpy(settings.screenshot_bits, alloc_info.pMappedData, staging_buffer_info.size);
+    std::memcpy(output, alloc_info.pMappedData, staging_buffer_info.size);
 
     // QImage::Format_RGB32 expects BGRA byte order. If the swapchain format is RGBA,
     // swap R and B channels so the screenshot colors are correct.
     if (main_present_window.GetSurfaceFormat() == vk::Format::eR8G8B8A8Unorm) {
-        u8* pixels = static_cast<u8*>(settings.screenshot_bits);
+        u8* pixels = static_cast<u8*>(output);
         for (u32 i = 0; i < width * height; i++) {
             std::swap(pixels[i * 4 + 0], pixels[i * 4 + 2]);
         }
@@ -2417,9 +2671,10 @@ void RendererVulkan::RenderScreenshotWithStagingCopy() {
 
     // Destroy allocated resources
     vmaDestroyBuffer(instance.GetAllocator(), staging_buffer, allocation);
-    vmaDestroyImage(instance.GetAllocator(), frame.image, frame.allocation);
     device.destroyFramebuffer(frame.framebuffer);
     device.destroyImageView(frame.image_view);
+    vmaDestroyImage(instance.GetAllocator(), frame.image, frame.allocation);
+    return invalidate_result == VK_SUCCESS;
 }
 
 bool RendererVulkan::TryRenderScreenshotWithHostMemory() {

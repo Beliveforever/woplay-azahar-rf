@@ -150,7 +150,7 @@ MICROPROFILE_DEFINE(GPU_CmdlistProcessing, "GPU", "Cmdlist Processing", MP_RGB(1
 #error "The Android build of this fork is made without the OpenGL renderer (-DENABLE_OPENGL=OFF)"
 #endif
 static bool WantsDecoderThread() {
-#if defined(__ANDROID__) && defined(__aarch64__)
+#if (defined(__ANDROID__) || defined(__SWITCH__)) && defined(__aarch64__)
     return true;
 #else
     return false;
@@ -1031,6 +1031,21 @@ GPU::IdleToken GPU::WaitIdle(WaitReason reason) {
     DeliverInterrupts();
     return IdleToken{};
 }
+
+#if defined(__SWITCH__) && !defined(HAVE_LIBRETRO)
+bool GPU::WaitIdleForPause() {
+    if (!impl->decoder.joinable()) return true;
+    {
+        std::unique_lock lock{impl->decoder_mutex};
+        if (!impl->decoder_idle.wait_for(lock, std::chrono::milliseconds{500},
+                                         [this] { return impl->pending == 0; })) {
+            return false;
+        }
+    }
+    DeliverInterrupts();
+    return true;
+}
+#endif
 
 void GPU::ResetHeuristics(ResetReason reason, IdleToken) {
     impl->pica.ResetHeuristics(reason == ResetReason::TitleSwitch);

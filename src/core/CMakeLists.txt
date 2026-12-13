@@ -527,7 +527,11 @@ endif()
 
 create_target_directory_groups(citra_core)
 
-target_link_libraries(citra_core PUBLIC citra_common PRIVATE audio_core network video_core input_common)
+target_link_libraries(citra_core PUBLIC citra_common PRIVATE audio_core network video_core)
+# The Switch frontend has its own input layer; it defines the one input_common symbol core uses.
+if (NOT DEKOPON)
+    target_link_libraries(citra_core PRIVATE input_common)
+endif()
 target_link_libraries(citra_core PRIVATE Boost::boost Boost::serialization Boost::iostreams httplib)
 target_link_libraries(citra_core PUBLIC dds-ktx PRIVATE cryptopp fmt lodepng open_source_archives)
 
@@ -582,6 +586,15 @@ if ("x86_64" IN_LIST ARCHITECTURE OR "arm64" IN_LIST ARCHITECTURE)
         arm/dynarmic/jit_code_cache.cpp
         arm/dynarmic/jit_code_cache.h
     )
+    if (DEKOPON)
+        target_sources(citra_core PRIVATE
+            arm/dynarmic/horizon_arena.cpp
+            arm/dynarmic/horizon_arena.h
+            arm/dynarmic/horizon_fastmem.cpp
+            arm/dynarmic/horizon_fastmem.h
+        )
+        set_source_files_properties(arm/dynarmic/horizon_arena.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+    endif()
     target_link_libraries(citra_core PRIVATE dynarmic)
 endif()
 

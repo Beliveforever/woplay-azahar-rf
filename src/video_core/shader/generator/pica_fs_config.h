@@ -93,6 +93,8 @@ struct FramebufferConfig {
         /// alpha test passes whatever it is. The shader then only places the fragment
         /// (scissor) and gives it its depth. See FSConfig::KeepDepthOnly.
         BitField<13, 1, u32> color_unused;
+        /// Derive depth from fragment coordinates for both PICA depth-buffering modes.
+        BitField<14, 1, u32> depth_from_fragcoord;
     };
     BlendConfig requested_rgb_blend{};
     BlendConfig requested_alpha_blend{};
@@ -101,8 +103,13 @@ struct FramebufferConfig {
 
     void ApplyProfile(const Profile& profile);
 
+    bool UsesInterpolatedWDepth() const {
+        return depthmap_enable == Pica::RasterizerRegs::DepthBuffering::WBuffering &&
+               !depth_from_viewport && !depth_from_fragcoord;
+    }
+
     static consteval u64 StructHash() {
-        constexpr u64 STRUCT_VERSION = 0;
+        constexpr u64 STRUCT_VERSION = 1;
 
         using T = FramebufferConfig;
         return Common::HashCombine(
@@ -114,7 +121,7 @@ struct FramebufferConfig {
             // fields
             FIELD_HASH(alpha_test_func), FIELD_HASH(scissor_test_mode), FIELD_HASH(depthmap_enable),
             FIELD_HASH(logic_op), FIELD_HASH(shadow_rendering), FIELD_HASH(alphablend_enable),
-            FIELD_HASH(depth_from_viewport), FIELD_HASH(color_unused),
+            FIELD_HASH(depth_from_viewport), FIELD_HASH(color_unused), FIELD_HASH(depth_from_fragcoord),
             FIELD_HASH(requested_rgb_blend), FIELD_HASH(requested_alpha_blend),
             FIELD_HASH(requested_logic_op),
 

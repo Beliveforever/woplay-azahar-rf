@@ -9,6 +9,8 @@
 #define VK_USE_PLATFORM_WIN32_KHR
 #elif defined(__APPLE__)
 #define VK_USE_PLATFORM_METAL_EXT
+#elif defined(__SWITCH__)
+#define VK_USE_PLATFORM_VI_NN
 #else
 #define VK_USE_PLATFORM_WAYLAND_KHR
 #define VK_USE_PLATFORM_XLIB_KHR
@@ -24,6 +26,11 @@
 #include "common/settings.h"
 #include "core/frontend/emu_window.h"
 #include "video_core/renderer_vulkan/vk_platform.h"
+
+#if defined(__SWITCH__)
+#include <cstdlib>
+extern "C" PFN_vkVoidFunction vk_icdGetInstanceProcAddr(VkInstance instance, const char* pName);
+#endif
 
 namespace Vulkan {
 
@@ -98,6 +105,9 @@ static VKAPI_ATTR VkBool32 VKAPI_CALL DebugReportCallback(vk::DebugReportFlagsEX
 
 std::shared_ptr<Common::DynamicLibrary> OpenLibrary(
     [[maybe_unused]] Frontend::GraphicsContext* context) {
+#if defined(__SWITCH__)
+    return std::make_shared<Common::DynamicLibrary>();
+#else
 #ifdef ANDROID
     // Android may override the Vulkan driver from the frontend.
     if (auto library = context->GetDriverLibrary(); library) {
@@ -123,6 +133,7 @@ std::shared_ptr<Common::DynamicLibrary> OpenLibrary(
     }
 #endif
     return library;
+#endif // __SWITCH__
 }
 
 vk::SurfaceKHR CreateSurface(vk::Instance instance, const Frontend::EmuWindow& emu_window) {
@@ -195,6 +206,18 @@ vk::SurfaceKHR CreateSurface(vk::Instance instance, const Frontend::EmuWindow& e
             UNREACHABLE();
         }
     }
+#elif defined(VK_USE_PLATFORM_VI_NN)
+    if (window_info.type == Frontend::WindowSystemType::Switch) {
+        const vk::ViSurfaceCreateInfoNN vi_ci = {
+            .window = window_info.render_surface,
+        };
+
+        if ((res = instance.createViSurfaceNN(&vi_ci, nullptr, &surface)) !=
+            vk::Result::eSuccess) {
+            LOG_CRITICAL(Render_Vulkan, "Failed to initialize VI surface: {}", vk::to_string(res));
+            UNREACHABLE();
+        }
+    }
 #endif
 
     if (!surface) {
@@ -245,6 +268,10 @@ std::vector<const char*> GetInstanceExtensions(Frontend::WindowSystemType window
     case Frontend::WindowSystemType::Android:
         extensions.push_back(VK_KHR_ANDROID_SURFACE_EXTENSION_NAME);
         break;
+#elif defined(VK_USE_PLATFORM_VI_NN)
+    case Frontend::WindowSystemType::Switch:
+        extensions.push_back(VK_NN_VI_SURFACE_EXTENSION_NAME);
+        break;
 #endif
     default:
         LOG_ERROR(Render_Vulkan, "Presentation not supported on this platform");
@@ -288,6 +315,14 @@ vk::InstanceCreateFlags GetInstanceFlags() {
 vk::UniqueInstance CreateInstance(const Common::DynamicLibrary& library,
                                   Frontend::WindowSystemType window_type, bool enable_validation,
                                   bool dump_command_buffers) {
+#if defined(__SWITCH__)
+    setenv("NVK_I_WANT_A_BROKEN_VULKAN_DRIVER", "1", 1);
+    setenv("MESA_SHADER_CACHE_DISABLE", "false", 1);
+
+    const auto vkGetInstanceProcAddr =
+        reinterpret_cast<PFN_vkGetInstanceProcAddr>(&vk_icdGetInstanceProcAddr);
+    VULKAN_HPP_DEFAULT_DISPATCHER.init(vkGetInstanceProcAddr);
+#else
     if (!library.IsLoaded()) {
         throw std::runtime_error("Failed to load Vulkan driver library");
     }
@@ -298,6 +333,7 @@ vk::UniqueInstance CreateInstance(const Common::DynamicLibrary& library,
         throw std::runtime_error("Failed GetSymbol vkGetInstanceProcAddr");
     }
     VULKAN_HPP_DEFAULT_DISPATCHER.init(vkGetInstanceProcAddr);
+#endif
 
     const u32 available_version = VULKAN_HPP_DEFAULT_DISPATCHER.vkEnumerateInstanceVersion
                                       ? vk::enumerateInstanceVersion()
@@ -328,22 +364,24 @@ vk::UniqueInstance CreateInstance(const Common::DynamicLibrary& library,
     }
 
     // Sanitize layers list
-    const auto layer_properties = vk::enumerateInstanceLayerProperties();
-    if (layer_properties.empty()) {
-        LOG_WARNING(Render_Vulkan, "Instance layer properties list is empty");
-    }
-
-    boost::container::erase_if(layers, [&](const char* layer) -> bool {
-        const auto it = std::find_if(
-            layer_properties.begin(), layer_properties.end(),
-            [layer](const auto& prop) { return std::strcmp(layer, prop.layerName) == 0; });
-
-        if (it == layer_properties.end()) {
-            LOG_INFO(Render_Vulkan, "Candidate instance layer {} is not available", layer);
-            return true;
+    if (!layers.empty()) {
+        const auto layer_properties = vk::enumerateInstanceLayerProperties();
+        if (layer_properties.empty()) {
+            LOG_WARNING(Render_Vulkan, "Instance layer properties list is empty");
         }
-        return false;
-    });
+
+        boost::container::erase_if(layers, [&](const char* layer) -> bool {
+            const auto it = std::find_if(
+                layer_properties.begin(), layer_properties.end(),
+                [layer](const auto& prop) { return std::strcmp(layer, prop.layerName) == 0; });
+
+            if (it == layer_properties.end()) {
+                LOG_INFO(Render_Vulkan, "Candidate instance layer {} is not available", layer);
+                return true;
+            }
+            return false;
+        });
+    }
 
     vk::InstanceCreateInfo instance_ci = {
         .flags = GetInstanceFlags(),

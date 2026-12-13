@@ -355,11 +355,13 @@ void FSConfig::KeepDepthOnly() {
     const auto scissor = framebuffer.scissor_test_mode.Value();
     const auto depthmap = framebuffer.depthmap_enable.Value();
     const u32 from_viewport = framebuffer.depth_from_viewport.Value();
+    const u32 from_fragcoord = framebuffer.depth_from_fragcoord.Value();
     // The configuration is hashed and compared as bytes
     std::memset(static_cast<void*>(this), 0, sizeof(*this));
     framebuffer.scissor_test_mode.Assign(scissor);
     framebuffer.depthmap_enable.Assign(depthmap);
     framebuffer.depth_from_viewport.Assign(from_viewport);
+    framebuffer.depth_from_fragcoord.Assign(from_fragcoord);
     framebuffer.alpha_test_func.Assign(Pica::FramebufferRegs::CompareFunc::Always);
     framebuffer.logic_op.Assign(Pica::FramebufferRegs::LogicOp::Copy);
     framebuffer.requested_logic_op = Pica::FramebufferRegs::LogicOp::Copy;

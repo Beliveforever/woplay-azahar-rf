@@ -38,6 +38,12 @@ struct Frame {
     vk::Semaphore render_ready;
     vk::Fence present_done;
     vk::CommandBuffer cmdbuf;
+#if defined(__SWITCH__) && !defined(HAVE_LIBRETRO)
+    vk::Buffer menu_buffer;
+    VmaAllocation menu_allocation{};
+    void* menu_pixels{};
+    size_t menu_size{};
+#endif
     /// Game frame the image belongs to and when the emulation thread handed it over
     u32 game_frame{};
     std::chrono::steady_clock::time_point submitted{};

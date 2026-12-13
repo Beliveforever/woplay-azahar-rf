@@ -19,7 +19,9 @@
 #include "core/perf_stats.h"
 #include "video_core/gpu.h"
 
-#ifndef _WIN32
+#ifdef __SWITCH__
+#include "common/horizon_thread.h"
+#elif !defined(_WIN32)
 #include <time.h>
 #endif
 
@@ -27,7 +29,9 @@ namespace {
 
 /// The processor time the calling thread has used so far, or zero where it cannot be told
 std::chrono::microseconds ThreadCpuTime() {
-#ifndef _WIN32
+#ifdef __SWITCH__
+    return std::chrono::microseconds{Common::Horizon::GetCurrentThreadCpuTimeUs()};
+#elif defined(CLOCK_THREAD_CPUTIME_ID)
     timespec time{};
     if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &time) == 0) {
         return std::chrono::microseconds{static_cast<s64>(time.tv_sec) * 1'000'000 +

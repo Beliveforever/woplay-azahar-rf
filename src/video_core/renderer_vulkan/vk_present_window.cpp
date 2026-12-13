@@ -4,6 +4,9 @@
 
 #include "common/checked.h"
 #include "common/hitch_tracker.h"
+#ifdef __SWITCH__
+#include "common/horizon_display.h"
+#endif
 #include "common/microprofile.h"
 #include "common/settings.h"
 #include "common/thread.h"
@@ -183,6 +186,17 @@ PresentWindow::~PresentWindow() {
     free_cv.notify_all();
     scheduler.Finish();
     const vk::Device device = instance.GetDevice();
+#if defined(__SWITCH__) && !defined(HAVE_LIBRETRO)
+    // On Switch the blit path uses a separate presentation thread too. Retire
+    // it before freeing the command pool, menu buffers and swapchain images.
+    if (!draws_into_swapchain && present_thread.joinable()) {
+        WaitPresent();
+        present_thread.request_stop();
+        frame_cv.notify_all();
+        present_thread.join();
+        device.waitIdle();
+    }
+#endif
     if (draws_into_swapchain) {
         // It may be after an image, or wait for a surface that does not come any more
         present_thread.request_stop();
@@ -209,6 +223,11 @@ PresentWindow::~PresentWindow() {
     }
     device.destroyCommandPool(command_pool);
     for (auto& frame : swap_chain) {
+#if defined(__SWITCH__) && !defined(HAVE_LIBRETRO)
+        if (frame.menu_buffer) {
+            vmaDestroyBuffer(instance.GetAllocator(), frame.menu_buffer, frame.menu_allocation);
+        }
+#endif
         device.destroyImageView(frame.image_view);
         device.destroyFramebuffer(frame.framebuffer);
         device.destroySemaphore(frame.render_ready);
@@ -230,6 +249,11 @@ void PresentWindow::RecreateFrame(Frame* frame, u32 width, u32 height) {
     }
 
     const vk::Format format = swapchain.GetSurfaceFormat().format;
+    vk::ImageUsageFlags usage = vk::ImageUsageFlagBits::eColorAttachment |
+                               vk::ImageUsageFlagBits::eTransferSrc;
+#if defined(__SWITCH__) && !defined(HAVE_LIBRETRO)
+    usage |= vk::ImageUsageFlagBits::eTransferDst;
+#endif
     const vk::ImageCreateInfo image_info = {
         .imageType = vk::ImageType::e2D,
         .format = format,
@@ -237,7 +261,7 @@ void PresentWindow::RecreateFrame(Frame* frame, u32 width, u32 height) {
         .mipLevels = 1,
         .arrayLayers = 1,
         .samples = vk::SampleCountFlagBits::e1,
-        .usage = vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eTransferSrc,
+        .usage = usage,
     };
 
     const VmaAllocationCreateInfo alloc_info = {
@@ -909,8 +933,19 @@ void PresentWindow::CopyToSwapchain(Frame* frame) {
             surface = next_surface;
         }
 #endif
+#ifdef __SWITCH__
+        std::scoped_lock queue_lock{scheduler.submit_mutex, scheduler.present_mutex};
+        instance.GetDevice().waitIdle();
+        swapchain.Destroy();
+        if (!Common::Horizon::SetNativeWindowSize(emu_window.GetWindowInfo().render_surface,
+                                                  frame->width, frame->height)) {
+            LOG_WARNING(Render_Vulkan, "Window refused to resize to {}x{}; presenting scaled",
+                        frame->width, frame->height);
+        }
+#else
         std::scoped_lock submit_lock{scheduler.submit_mutex};
         graphics_queue.waitIdle();
+#endif
         swapchain.Create(frame->width, frame->height, surface, low_refresh_rate);
         UpdateDisplay();
     };
@@ -1028,8 +1063,8 @@ void PresentWindow::CopyToSwapchain(Frame* frame) {
     cmdbuf.end();
 
     static constexpr std::array<vk::PipelineStageFlags, 2> wait_stage_masks = {
-        vk::PipelineStageFlagBits::eColorAttachmentOutput,
-        vk::PipelineStageFlagBits::eAllGraphics,
+        vk::PipelineStageFlagBits::eTransfer,
+        vk::PipelineStageFlagBits::eTransfer,
     };
 
     const vk::Semaphore present_ready = swapchain.GetPresentReadySemaphore();

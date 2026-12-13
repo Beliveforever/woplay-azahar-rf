@@ -223,7 +223,7 @@ void FragmentModule::WriteDepth() {
         out += "float depth = gl_FragCoord.z;\n";
         return;
     }
-    if (config.framebuffer.depthmap_enable == RasterizerRegs::DepthBuffering::WBuffering) {
+    if (config.framebuffer.UsesInterpolatedWDepth()) {
         // With W-buffering the depth is (z / w * scale + offset) * w = z * scale + offset * w,
         // linear in the clip coordinates: the vertex stage works it out at the vertices and it
         // comes here interpolated with perspective, which is the same number without a
@@ -236,9 +236,16 @@ void FragmentModule::WriteDepth() {
     } else {
         out += "float z_over_w = -gl_FragCoord.z;\n";
     }
-    out += "float depth = z_over_w * depth_scale + depth_offset;\n";
+    if (config.framebuffer.depth_from_fragcoord) {
+        out += "precise float depth = z_over_w * depth_scale + depth_offset;\n";
+    } else {
+        out += "float depth = z_over_w * depth_scale + depth_offset;\n";
+    }
     if (config.framebuffer.depthmap_enable == RasterizerRegs::DepthBuffering::WBuffering) {
         out += "depth /= gl_FragCoord.w;\n";
+    }
+    if (config.framebuffer.depth_from_fragcoord) {
+        out += "depth = clamp(depth, 0.0, 1.0);\n";
     }
 }
 
@@ -1353,8 +1360,7 @@ void FragmentModule::DefineInterface() {
         define_input("vec4 normquat", Semantic::Normquat);
     }
     define_input("vec3 view", Semantic::View);
-    if (config.framebuffer.depthmap_enable == RasterizerRegs::DepthBuffering::WBuffering &&
-        !config.framebuffer.depth_from_viewport) {
+    if (config.framebuffer.UsesInterpolatedWDepth()) {
         // (ATTRIBUTE_W_DEPTH, see WriteDepth)
         if (profile.has_separable_shaders) {
             out += fmt::format("layout (location = {}) ", static_cast<u32>(ATTRIBUTE_W_DEPTH));

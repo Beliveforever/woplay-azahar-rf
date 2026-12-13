@@ -120,6 +120,16 @@ public:
 
     void SwapBuffers() override;
     void ComposeFrame(u64 vblank) override;
+#if defined(__SWITCH__) && !defined(HAVE_LIBRETRO)
+    void BeginSwitchMenu();
+    bool CaptureDualScreen(u32* output);
+    void PresentSwitchMenu(const u32* rgba, u32 width, u32 height);
+    bool DrawSwitchMenu(u32 width, u32 height, void (*draw)(VkCommandBuffer, void*), void* data);
+    const Instance& GetSwitchMenuDevice() const { return instance; }
+    vk::RenderPass GetSwitchMenuRenderPass() const { return main_present_window.Renderpass(); }
+    u32 GetSwitchMenuImageCount() const { return main_present_window.ImageCount(); }
+    void EndSwitchMenu();
+#endif
     std::chrono::nanoseconds DisplayRefreshPeriod() const override {
         return main_present_window.RefreshPeriod();
     }
@@ -141,7 +151,8 @@ private:
     void BuildPipelines();
     /// A pipeline that draws a screen with that fragment shader. Null where the driver cannot
     /// make it.
-    vk::Pipeline BuildPresentPipeline(vk::ShaderModule fragment_shader, bool blends) const;
+    vk::Pipeline BuildPresentPipeline(vk::ShaderModule fragment_shader, bool blends,
+                                      bool source_alpha = false) const;
     void ConfigureFramebufferTexture(TextureInfo& texture,
                                      const Pica::FramebufferConfig& framebuffer);
     void ConfigureRenderPipeline();
@@ -162,7 +173,7 @@ private:
     bool AlwaysLimitsFramesAheadOfGpu() const override;
     std::optional<std::chrono::nanoseconds> TakeGpuTime(bool wanted) override;
     void RenderScreenshot();
-    void RenderScreenshotWithStagingCopy();
+    bool RenderScreenshotWithStagingCopy(const Layout::FramebufferLayout& layout, void* pixels);
     bool TryRenderScreenshotWithHostMemory();
     /// Begins the drawing of the frame. Without `clear` only the given parts of it are cleared.
     void PrepareDraw(Frame* frame, const Layout::FramebufferLayout& layout, bool clear,
@@ -225,6 +236,12 @@ private:
     RenderManager renderpass_cache;
     PresentWindow main_present_window;
     StreamBuffer vertex_buffer;
+#if defined(__SWITCH__) && !defined(HAVE_LIBRETRO)
+    bool restore_switch_game_frame{};
+    vk::Pipeline overlay_pipeline{};
+    vk::DescriptorSet game_screens{};
+    void DrawOverlay(bool above, const Layout::FramebufferLayout& layout);
+#endif
     DescriptorUpdateQueue update_queue;
     RasterizerVulkan rasterizer;
     std::unique_ptr<PresentWindow> secondary_present_window_ptr;

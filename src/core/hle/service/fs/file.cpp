@@ -5,6 +5,9 @@
 #include <algorithm>
 #include <boost/serialization/unique_ptr.hpp>
 #include "common/archives.h"
+#ifdef __SWITCH__
+#include "common/hitch_tracker.h"
+#endif
 #include "common/logging/log.h"
 #include "core/core.h"
 #include "core/file_sys/errors.h"
@@ -112,7 +115,20 @@ void File::Read(Kernel::HLERequestContext& ctx) {
         auto& buffer = rp.PopMappedBuffer();
         IPC::RequestBuilder rb = rp.MakeBuilder(2, 2);
         std::unique_ptr<u8[]> data = std::make_unique_for_overwrite<u8[]>(length);
+#ifdef __SWITCH__
+        using Clock = std::chrono::steady_clock;
+        const auto started = Common::Hitches::IsEnabled() ? Clock::now() : Clock::time_point{};
+#endif
         const auto read = backend->Read(offset, length, data.get());
+#ifdef __SWITCH__
+        if (started != Clock::time_point{}) {
+            const auto elapsed = Clock::now() - started;
+            if (elapsed >= std::chrono::milliseconds{50}) {
+                LOG_INFO(Service_FS, "Slow synchronous file read: {} bytes at {:#x} took {:.1f} ms",
+                         length, offset, std::chrono::duration<double, std::milli>(elapsed).count());
+            }
+        }
+#endif
         if (read.Failed()) {
             rb.Push(read.Code());
             rb.Push<u32>(0);
@@ -186,6 +202,12 @@ void File::Read(Kernel::HLERequestContext& ctx) {
                 auto time_took = std::chrono::duration_cast<std::chrono::nanoseconds>(
                                      std::chrono::steady_clock::now() - async_data->pre_timer)
                                      .count();
+#ifdef __SWITCH__
+                if (Common::Hitches::IsEnabled() && time_took >= 50'000'000) {
+                    LOG_INFO(Service_FS, "Slow asynchronous file read: {} bytes at {:#x} took {:.1f} ms",
+                             async_data->length, async_data->offset, time_took / 1e6);
+                }
+#endif
                 if (Settings::values.deterministic_async_operations) {
                     time_took = std::chrono::nanoseconds(0).count();
                 }

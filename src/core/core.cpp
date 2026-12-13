@@ -27,10 +27,10 @@
 #include "core/hle/service/cam/cam.h"
 #include "core/hle/service/hid/hid.h"
 #include "core/hle/service/ir/ir_user.h"
+#include "core/arm/nce/nce_support.h"
 #ifdef CITRA_NCE
 #include "core/arm/nce/arm_nce.h"
 #include "core/arm/nce/nce_session.h"
-#include "core/arm/nce/nce_support.h"
 #endif
 #if CITRA_ARCH(x86_64) || CITRA_ARCH(arm64)
 #include "core/arm/dynarmic/arm_dynarmic.h"
@@ -61,6 +61,9 @@
 #include "core/hle/service/apt/apt.h"
 #include "core/hle/service/cam/cam.h"
 #include "core/hle/service/fs/archive.h"
+#ifdef __SWITCH__
+#include "core/hle/service/fs/fs_user.h"
+#endif
 #include "core/hle/service/gsp/gsp.h"
 #include "core/hle/service/gsp/gsp_gpu.h"
 #include "core/hle/service/ir/ir_rst.h"
@@ -1122,6 +1125,16 @@ void System::Shutdown(bool is_deserializing) {
 
     // Shutdown emulation session
     is_powered_on = false;
+
+#ifdef __SWITCH__
+    // The last guest session may keep fs:USER alive beyond the service manager.
+    // Its async tasks still reference archives and kernel objects at this point.
+    if (service_manager) {
+        if (auto fs_user = service_manager->GetService<Service::FS::FS_USER>("fs:USER")) {
+            fs_user->ShutdownWorker();
+        }
+    }
+#endif
 
     // On save-state loads, keep host hardware objects alive (Vulkan device/swapchains/shader
     // caches, Cubeb audio sink, 274 MiB SharedBacking, Timing, CustomTexManager) so loading a

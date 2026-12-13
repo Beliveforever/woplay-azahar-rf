@@ -157,6 +157,8 @@ private:
  */
 class FileBackend final : public Backend {
 public:
+    FileBackend() = default;
+
     explicit FileBackend(const std::string& filename) {
         auto old_filename = filename;
         boost::replace_all(old_filename, ".txt", ".old.txt");
@@ -198,7 +200,11 @@ public:
 
         using namespace Common::Literals;
         // Prevent logs from exceeding a set maximum size in the event that log entries are spammed.
-        const auto write_limit = 100_MiB;
+#ifdef __SWITCH__
+        constexpr auto write_limit = 2_MiB;
+#else
+        constexpr auto write_limit = 100_MiB;
+#endif
 #ifdef CITRA_ENABLE_TRACE_MARKERS
         // The log of a profiling build is what people send in, and it is written where the
         // user can get at it: shared storage, which can hold a write up for seconds on end
@@ -229,7 +235,16 @@ public:
 #else
         bytes_written += file->WriteString(message);
         const bool write_limit_exceeded = bytes_written > write_limit;
+#ifdef __SWITCH__
+        // Only the log thread writes and periodically flushes the SD card while a game is running.
+        const auto now = std::chrono::steady_clock::now();
+        const bool flush_due = last_flush == std::chrono::steady_clock::time_point{} ||
+                               now - last_flush >= std::chrono::seconds{2};
+        if (flush_due || entry.log_level == Level::Critical || write_limit_exceeded) {
+            last_flush = now;
+#else
         if (entry.log_level >= Level::Error || write_limit_exceeded) {
+#endif
             if (write_limit_exceeded) {
                 // Stop writing after the write limit is exceeded.
                 // Don't close the file so we can print a stacktrace if necessary
@@ -389,6 +404,9 @@ private:
     std::thread writer_thread;
 #else
     std::unique_ptr<FileUtil::IOFile> file;
+#ifdef __SWITCH__
+    std::chrono::steady_clock::time_point last_flush{};
+#endif
 #endif
     bool enabled = true;
     std::size_t bytes_written = 0;
@@ -441,6 +459,31 @@ public:
 bool initialization_in_progress_suppress_logging = true;
 bool logging_initialized = false;
 
+#ifdef __SWITCH__
+class HostBackend final : public Backend {
+public:
+    explicit HostBackend(HostLogger logger = {}) : logger{logger} {}
+    explicit operator bool() const { return logger.write != nullptr; }
+    bool Enabled(Level level) const { return logger.enabled(Severity(level)); }
+
+    void Write(const Entry& entry) override {
+        if (!Enabled(entry.log_level)) return;
+        const auto message = fmt::format("{}:{}:{}: {}", entry.filename, entry.line_num,
+                                         entry.function, entry.message);
+        logger.write(Severity(entry.log_level), GetLogClassName(entry.log_class), message.c_str());
+    }
+    void Flush() override {}
+    void Close() override {}
+    void EnableForStacktrace() override {}
+
+private:
+    static int Severity(Level level) {
+        return std::min(static_cast<int>(level), static_cast<int>(Level::Error));
+    }
+    HostLogger logger;
+};
+#endif
+
 #ifdef CITRA_LINUX_GCC_BACKTRACE
 [[noreturn]] void SleepForever() {
     while (true) {
@@ -490,6 +533,20 @@ public:
         logging_initialized = true;
     }
 
+#ifdef __SWITCH__
+    static void Initialize(HostLogger logger) {
+        if (instance) {
+            LOG_WARNING(Log, "Reinitializing logging backend");
+            return;
+        }
+        Filter filter;
+        filter.ParseFilterString(Settings::values.log_filter.GetValue());
+        instance = std::unique_ptr<Impl, decltype(&Deleter)>(new Impl(logger, filter), Deleter);
+        initialization_in_progress_suppress_logging = false;
+        logging_initialized = true;
+    }
+#endif
+
     static void Start() {
         instance->StartBackendThread();
     }
@@ -519,7 +576,7 @@ public:
                std::chrono::steady_clock::now() < give_up) {
             std::this_thread::sleep_for(std::chrono::milliseconds{2});
         }
-        file_backend.Flush();
+        ForEachBackend([](Backend& backend) { backend.Flush(); });
 #endif
     }
 
@@ -536,8 +593,11 @@ public:
         return true;
     }
 
-    const Filter& GetFilter() const {
-        return filter;
+    bool ShouldLog(Class log_class, Level level) const {
+#ifdef __SWITCH__
+        if (host_backend && !host_backend.Enabled(level)) return false;
+#endif
+        return filter.CheckMessage(log_class, level);
     }
 
     void SetColorConsoleBackendEnabled(bool enabled) {
@@ -558,7 +618,14 @@ public:
                 backend.Flush();
             });
         } else {
+#ifdef __SWITCH__
+            if (!message_queue.TryEmplace(std::move(new_entry))) {
+                dropped.fetch_add(1, std::memory_order_relaxed);
+                return;
+            }
+#else
             message_queue.EmplaceWait(new_entry);
+#endif
             pushed.fetch_add(1, std::memory_order_relaxed);
         }
     }
@@ -582,6 +649,9 @@ public:
     }
 
 private:
+#ifdef __SWITCH__
+    Impl(HostLogger logger, const Filter& filter_) : filter{filter_}, host_backend{logger} {}
+#endif
 #ifdef HAVE_LIBRETRO
     Impl(retro_log_printf_t callback, const Filter& filter_)
         : filter{filter_}, file_backend{""}, libretro_backend{callback} {}
@@ -656,9 +726,18 @@ private:
             Common::SetCurrentThreadName("citra:Log");
             Entry entry;
             const auto write_logs = [this, &entry]() {
+#ifdef __SWITCH__
+                if (const auto skipped = dropped.exchange(0, std::memory_order_relaxed)) {
+                    auto notice = CreateEntry(Class::Log, Level::Warning, __FILE__, __LINE__,
+                                              __func__, fmt::format("Log queue full, skipped {} entries", skipped),
+                                              time_origin);
+                    ForEachBackend([&notice](Backend& backend) { backend.Write(notice); });
+                }
+#endif
                 ForEachBackend([&entry](Backend& backend) { backend.Write(entry); });
             };
             while (!stop_token.stop_requested()) {
+                entry.filename = nullptr;
                 message_queue.PopWait(entry, stop_token);
                 // Only write the log if something was actually popped (entry.filename != nullptr)
                 // (for example, when the stop token is signaled).
@@ -695,6 +774,12 @@ private:
     }
 
     void ForEachBackend(auto lambda) {
+#ifdef __SWITCH__
+        if (host_backend) {
+            lambda(static_cast<Backend&>(host_backend));
+            return;
+        }
+#endif
 #ifdef HAVE_LIBRETRO
         lambda(static_cast<Backend&>(libretro_backend));
 #else
@@ -748,6 +833,9 @@ private:
     DebuggerBackend debugger_backend{};
     ColorConsoleBackend color_console_backend{};
     FileBackend file_backend;
+#ifdef __SWITCH__
+    HostBackend host_backend;
+#endif
 #ifdef ANDROID
     LogcatBackend lc_backend{};
 #endif
@@ -759,6 +847,9 @@ private:
     /// Entries put into the queue and taken out of it and written, for FlushFile
     std::atomic<u64> pushed{0};
     std::atomic<u64> popped{0};
+#ifdef __SWITCH__
+    std::atomic<u64> dropped{0};
+#endif
     std::chrono::steady_clock::time_point time_origin{std::chrono::steady_clock::now()};
     std::jthread backend_thread;
 
@@ -781,6 +872,12 @@ void LibRetroStart(retro_log_printf_t callback) {
 void Initialize(std::string_view log_file) {
     Impl::Initialize(log_file.empty() ? LOG_FILE : log_file);
 }
+
+#ifdef __SWITCH__
+void InitializeHost(HostLogger logger) {
+    Impl::Initialize(logger);
+}
+#endif
 
 void Start() {
     Impl::Start();
@@ -822,7 +919,7 @@ void FmtLogMessageImpl(Class log_class, Level log_level, const char* filename,
     }
 
     if (logging_initialized) [[likely]] {
-        if (!Impl::Instance().GetFilter().CheckMessage(log_class, log_level)) {
+        if (!Impl::Instance().ShouldLog(log_class, log_level)) {
             return;
         }
         Impl::Instance().PushEntry(log_class, log_level, filename, line_num, function,

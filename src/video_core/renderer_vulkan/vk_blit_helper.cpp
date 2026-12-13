@@ -666,11 +666,13 @@ bool BlitHelper::ConvertDS24S8ToRGBA8(Surface& source, Surface& dest,
     renderpass_cache.EndRendering();
 
     scheduler.Record([this, pipeline, descriptor_set, copy, src_image = source.Image(src_type),
-                      dst_image = dest.Image(src_type),
+                      dst_image = dest.Image(src_type), src_access = source.AccessFlags(),
+                      dst_access = dest.AccessFlags(),
+                      image_stages = source.PipelineStageFlags() | dest.PipelineStageFlags(),
                       stencil_at = stencil_at.value_or(Common::Vec2i{})](vk::CommandBuffer cmdbuf) {
         const std::array pre_barriers = {
             vk::ImageMemoryBarrier{
-                .srcAccessMask = vk::AccessFlagBits::eDepthStencilAttachmentWrite,
+                .srcAccessMask = src_access,
                 .dstAccessMask = vk::AccessFlagBits::eShaderRead,
                 .oldLayout = vk::ImageLayout::eGeneral,
                 .newLayout = vk::ImageLayout::eDepthStencilReadOnlyOptimal,
@@ -687,9 +689,10 @@ bool BlitHelper::ConvertDS24S8ToRGBA8(Surface& source, Surface& dest,
                 },
             },
             vk::ImageMemoryBarrier{
-                .srcAccessMask = vk::AccessFlagBits::eNone,
+                .srcAccessMask = dst_access,
                 .dstAccessMask = vk::AccessFlagBits::eShaderWrite,
-                .oldLayout = vk::ImageLayout::eUndefined,
+                // Only the copy rectangle is written; keep the rest of the texture.
+                .oldLayout = vk::ImageLayout::eGeneral,
                 .newLayout = vk::ImageLayout::eGeneral,
                 .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
                 .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
@@ -706,8 +709,7 @@ bool BlitHelper::ConvertDS24S8ToRGBA8(Surface& source, Surface& dest,
         const std::array post_barriers = {
             vk::ImageMemoryBarrier{
                 .srcAccessMask = vk::AccessFlagBits::eShaderRead,
-                .dstAccessMask = vk::AccessFlagBits::eDepthStencilAttachmentWrite |
-                                 vk::AccessFlagBits::eDepthStencilAttachmentRead,
+                .dstAccessMask = src_access,
                 .oldLayout = vk::ImageLayout::eDepthStencilReadOnlyOptimal,
                 .newLayout = vk::ImageLayout::eGeneral,
                 .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
@@ -724,7 +726,7 @@ bool BlitHelper::ConvertDS24S8ToRGBA8(Surface& source, Surface& dest,
             },
             vk::ImageMemoryBarrier{
                 .srcAccessMask = vk::AccessFlagBits::eShaderWrite,
-                .dstAccessMask = vk::AccessFlagBits::eTransferRead,
+                .dstAccessMask = dst_access,
                 .oldLayout = vk::ImageLayout::eGeneral,
                 .newLayout = vk::ImageLayout::eGeneral,
                 .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
@@ -738,9 +740,7 @@ bool BlitHelper::ConvertDS24S8ToRGBA8(Surface& source, Surface& dest,
                     .layerCount = VK_REMAINING_ARRAY_LAYERS,
                 },
             }};
-        cmdbuf.pipelineBarrier(vk::PipelineStageFlagBits::eEarlyFragmentTests |
-                                   vk::PipelineStageFlagBits::eLateFragmentTests,
-                               vk::PipelineStageFlagBits::eComputeShader,
+        cmdbuf.pipelineBarrier(image_stages, vk::PipelineStageFlagBits::eComputeShader,
                                vk::DependencyFlagBits::eByRegion, {}, {}, pre_barriers);
 
         cmdbuf.bindDescriptorSets(vk::PipelineBindPoint::eCompute, compute_pipeline_layout, 0,
@@ -762,10 +762,7 @@ bool BlitHelper::ConvertDS24S8ToRGBA8(Surface& source, Surface& dest,
         // (The host pixels of a tile are not a multiple of eight at every scale)
         cmdbuf.dispatch((copy.extent.width + 7) / 8, (copy.extent.height + 7) / 8, 1);
 
-        cmdbuf.pipelineBarrier(vk::PipelineStageFlagBits::eComputeShader,
-                               vk::PipelineStageFlagBits::eEarlyFragmentTests |
-                                   vk::PipelineStageFlagBits::eLateFragmentTests |
-                                   vk::PipelineStageFlagBits::eTransfer,
+        cmdbuf.pipelineBarrier(vk::PipelineStageFlagBits::eComputeShader, image_stages,
                                vk::DependencyFlagBits::eByRegion, {}, {}, post_barriers);
     });
 

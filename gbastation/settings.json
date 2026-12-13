@@ -1,0 +1,3573 @@
+{
+  "core_id": "azahar-rf",
+  "display_name": "Azahar-RF",
+  "tabs": [
+    {
+      "name": "画面",
+      "hostPlatforms": [
+        "switch"
+      ],
+      "sections": [
+        {
+          "title": "双屏布局",
+          "options": [
+            {
+              "key": "azahar_rf_layout_option",
+              "label": "双屏布局",
+              "type": "enum",
+              "default": "0",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "上屏优先"
+                },
+                {
+                  "value": "5",
+                  "label": "下屏优先"
+                },
+                {
+                  "value": "1",
+                  "label": "上下排列"
+                },
+                {
+                  "value": "2",
+                  "label": "左右排列"
+                },
+                {
+                  "value": "4",
+                  "label": "混合布局"
+                },
+                {
+                  "value": "3",
+                  "label": "仅上屏"
+                },
+                {
+                  "value": "6",
+                  "label": "仅下屏"
+                },
+                {
+                  "value": "7",
+                  "label": "自定义画面"
+                }
+              ],
+              "layout_editor": true
+            },
+            {
+              "key": "azahar_rf_swap_screen",
+              "label": "交换上下屏",
+              "type": "enum",
+              "default": "0",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "关"
+                },
+                {
+                  "value": "1",
+                  "label": "开"
+                }
+              ]
+            },
+            {
+              "key": "azahar_rf_upright_screen",
+              "label": "屏幕方向",
+              "type": "enum",
+              "default": "0",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "正常"
+                },
+                {
+                  "value": "3",
+                  "label": "顺时针 90°"
+                },
+                {
+                  "value": "2",
+                  "label": "180°"
+                },
+                {
+                  "value": "1",
+                  "label": "逆时针 90°"
+                }
+              ]
+            },
+            {
+              "key": "azahar_rf_large_screen_proportion",
+              "label": "主副屏比例",
+              "type": "enum",
+              "menu_stepper": true,
+              "default": "4",
+              "choices": [
+                {
+                  "value": "1",
+                  "label": "1"
+                },
+                {
+                  "value": "2",
+                  "label": "2"
+                },
+                {
+                  "value": "3",
+                  "label": "3"
+                },
+                {
+                  "value": "4",
+                  "label": "4"
+                },
+                {
+                  "value": "5",
+                  "label": "5"
+                },
+                {
+                  "value": "6",
+                  "label": "6"
+                },
+                {
+                  "value": "7",
+                  "label": "7"
+                },
+                {
+                  "value": "8",
+                  "label": "8"
+                },
+                {
+                  "value": "9",
+                  "label": "9"
+                },
+                {
+                  "value": "10",
+                  "label": "10"
+                },
+                {
+                  "value": "11",
+                  "label": "11"
+                },
+                {
+                  "value": "12",
+                  "label": "12"
+                },
+                {
+                  "value": "13",
+                  "label": "13"
+                },
+                {
+                  "value": "14",
+                  "label": "14"
+                },
+                {
+                  "value": "15",
+                  "label": "15"
+                },
+                {
+                  "value": "16",
+                  "label": "16"
+                }
+              ],
+              "hide_in_custom_layout": true
+            },
+            {
+              "key": "azahar_rf_small_screen_position",
+              "label": "小屏位置",
+              "type": "enum",
+              "default": "2",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "右上"
+                },
+                {
+                  "value": "1",
+                  "label": "右中"
+                },
+                {
+                  "value": "2",
+                  "label": "右下"
+                },
+                {
+                  "value": "3",
+                  "label": "左上"
+                },
+                {
+                  "value": "4",
+                  "label": "左中"
+                },
+                {
+                  "value": "5",
+                  "label": "左下"
+                },
+                {
+                  "value": "6",
+                  "label": "正上"
+                },
+                {
+                  "value": "7",
+                  "label": "正下"
+                }
+              ],
+              "hide_in_custom_layout": true
+            },
+            {
+              "key": "azahar_rf_screen_gap",
+              "label": "屏幕间距",
+              "type": "enum",
+              "menu_stepper": true,
+              "default": "0",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "0 px"
+                },
+                {
+                  "value": "4",
+                  "label": "4 px"
+                },
+                {
+                  "value": "8",
+                  "label": "8 px"
+                },
+                {
+                  "value": "12",
+                  "label": "12 px"
+                },
+                {
+                  "value": "16",
+                  "label": "16 px"
+                },
+                {
+                  "value": "20",
+                  "label": "20 px"
+                },
+                {
+                  "value": "24",
+                  "label": "24 px"
+                },
+                {
+                  "value": "28",
+                  "label": "28 px"
+                },
+                {
+                  "value": "32",
+                  "label": "32 px"
+                },
+                {
+                  "value": "36",
+                  "label": "36 px"
+                },
+                {
+                  "value": "40",
+                  "label": "40 px"
+                },
+                {
+                  "value": "44",
+                  "label": "44 px"
+                },
+                {
+                  "value": "48",
+                  "label": "48 px"
+                },
+                {
+                  "value": "52",
+                  "label": "52 px"
+                },
+                {
+                  "value": "56",
+                  "label": "56 px"
+                },
+                {
+                  "value": "60",
+                  "label": "60 px"
+                },
+                {
+                  "value": "64",
+                  "label": "64 px"
+                },
+                {
+                  "value": "68",
+                  "label": "68 px"
+                },
+                {
+                  "value": "72",
+                  "label": "72 px"
+                },
+                {
+                  "value": "76",
+                  "label": "76 px"
+                },
+                {
+                  "value": "80",
+                  "label": "80 px"
+                },
+                {
+                  "value": "84",
+                  "label": "84 px"
+                },
+                {
+                  "value": "88",
+                  "label": "88 px"
+                },
+                {
+                  "value": "92",
+                  "label": "92 px"
+                },
+                {
+                  "value": "96",
+                  "label": "96 px"
+                },
+                {
+                  "value": "100",
+                  "label": "100 px"
+                }
+              ],
+              "hide_in_custom_layout": true
+            },
+            {
+              "key": "azahar_rf_use_integer_scaling",
+              "label": "整数缩放",
+              "type": "enum",
+              "default": "0",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "关"
+                },
+                {
+                  "value": "1",
+                  "label": "开"
+                }
+              ],
+              "hide_in_custom_layout": true
+            },
+            {
+              "key": "azahar_rf_aspect_ratio",
+              "label": "窗口宽高比",
+              "type": "enum",
+              "default": "0",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "默认"
+                },
+                {
+                  "value": "1",
+                  "label": "16:9"
+                },
+                {
+                  "value": "2",
+                  "label": "4:3"
+                },
+                {
+                  "value": "3",
+                  "label": "21:9"
+                },
+                {
+                  "value": "4",
+                  "label": "16:10"
+                },
+                {
+                  "value": "5",
+                  "label": "拉伸"
+                }
+              ],
+              "hide_in_custom_layout": true
+            },
+            {
+              "key": "azahar_rf_wide_top_screen",
+              "label": "宽屏绘制",
+              "type": "enum",
+              "default": "0",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "关"
+                },
+                {
+                  "value": "1",
+                  "label": "开"
+                }
+              ]
+            },
+            {
+              "key": "azahar_rf_screen_top_stretch",
+              "label": "拉伸上屏",
+              "type": "enum",
+              "default": "0",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "关"
+                },
+                {
+                  "value": "1",
+                  "label": "开"
+                }
+              ],
+              "hide_in_custom_layout": true
+            },
+            {
+              "key": "azahar_rf_screen_bottom_stretch",
+              "label": "拉伸下屏",
+              "type": "enum",
+              "default": "0",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "关"
+                },
+                {
+                  "value": "1",
+                  "label": "开"
+                }
+              ],
+              "hide_in_custom_layout": true
+            },
+            {
+              "key": "azahar_rf_custom_aspect",
+              "label": "锁定比例",
+              "type": "bool",
+              "default": true,
+              "editor_only": true
+            },
+            {
+              "key": "azahar_rf_custom_top_x",
+              "label": "上屏 X",
+              "type": "int",
+              "default": 0,
+              "min": 0,
+              "max": 1280,
+              "step": 1,
+              "editor_only": true
+            },
+            {
+              "key": "azahar_rf_custom_top_y",
+              "label": "上屏 Y",
+              "type": "int",
+              "default": 96,
+              "min": 0,
+              "max": 1280,
+              "step": 1,
+              "editor_only": true
+            },
+            {
+              "key": "azahar_rf_custom_top_width",
+              "label": "上屏宽度",
+              "type": "int",
+              "default": 880,
+              "min": 1,
+              "max": 1280,
+              "step": 1,
+              "editor_only": true
+            },
+            {
+              "key": "azahar_rf_custom_top_height",
+              "label": "上屏高度",
+              "type": "int",
+              "default": 528,
+              "min": 1,
+              "max": 1280,
+              "step": 1,
+              "editor_only": true
+            },
+            {
+              "key": "azahar_rf_custom_top_opacity",
+              "label": "上屏透明度",
+              "type": "int",
+              "default": 100,
+              "min": 0,
+              "max": 100,
+              "step": 1,
+              "editor_only": true
+            },
+            {
+              "key": "azahar_rf_custom_bottom_x",
+              "label": "下屏 X",
+              "type": "int",
+              "default": 880,
+              "min": 0,
+              "max": 1280,
+              "step": 1,
+              "editor_only": true
+            },
+            {
+              "key": "azahar_rf_custom_bottom_y",
+              "label": "下屏 Y",
+              "type": "int",
+              "default": 210,
+              "min": 0,
+              "max": 1280,
+              "step": 1,
+              "editor_only": true
+            },
+            {
+              "key": "azahar_rf_custom_bottom_width",
+              "label": "下屏宽度",
+              "type": "int",
+              "default": 400,
+              "min": 1,
+              "max": 1280,
+              "step": 1,
+              "editor_only": true
+            },
+            {
+              "key": "azahar_rf_custom_bottom_height",
+              "label": "下屏高度",
+              "type": "int",
+              "default": 300,
+              "min": 1,
+              "max": 1280,
+              "step": 1,
+              "editor_only": true
+            },
+            {
+              "key": "azahar_rf_custom_bottom_opacity",
+              "label": "下屏透明度",
+              "type": "int",
+              "default": 100,
+              "min": 0,
+              "max": 100,
+              "step": 1,
+              "editor_only": true
+            }
+          ]
+        },
+        {
+          "title": "分辨率",
+          "options": [
+            {
+              "key": "azahar_rf_resolution_factor",
+              "label": "上屏 3D 分辨率",
+              "type": "enum",
+              "menu_stepper": true,
+              "default": "4",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "自动"
+                },
+                {
+                  "value": "2",
+                  "label": "1×"
+                },
+                {
+                  "value": "3",
+                  "label": "1.5×"
+                },
+                {
+                  "value": "4",
+                  "label": "2×"
+                },
+                {
+                  "value": "5",
+                  "label": "2.5×"
+                },
+                {
+                  "value": "6",
+                  "label": "3×"
+                },
+                {
+                  "value": "7",
+                  "label": "3.5×"
+                },
+                {
+                  "value": "8",
+                  "label": "4×"
+                },
+                {
+                  "value": "9",
+                  "label": "4.5×"
+                },
+                {
+                  "value": "10",
+                  "label": "5×"
+                },
+                {
+                  "value": "11",
+                  "label": "5.5×"
+                },
+                {
+                  "value": "12",
+                  "label": "6×"
+                }
+              ]
+            },
+            {
+              "key": "azahar_rf_link_resolution",
+              "label": "下屏跟随上屏分辨率",
+              "type": "enum",
+              "default": "0",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "关"
+                },
+                {
+                  "value": "1",
+                  "label": "开"
+                }
+              ]
+            },
+            {
+              "key": "azahar_rf_bottom_resolution_factor",
+              "label": "下屏 3D 分辨率",
+              "type": "enum",
+              "menu_stepper": true,
+              "default": "2",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "跟随上屏"
+                },
+                {
+                  "value": "2",
+                  "label": "1×"
+                },
+                {
+                  "value": "3",
+                  "label": "1.5×"
+                },
+                {
+                  "value": "4",
+                  "label": "2×"
+                },
+                {
+                  "value": "5",
+                  "label": "2.5×"
+                },
+                {
+                  "value": "6",
+                  "label": "3×"
+                },
+                {
+                  "value": "7",
+                  "label": "3.5×"
+                },
+                {
+                  "value": "8",
+                  "label": "4×"
+                },
+                {
+                  "value": "9",
+                  "label": "4.5×"
+                },
+                {
+                  "value": "10",
+                  "label": "5×"
+                },
+                {
+                  "value": "11",
+                  "label": "5.5×"
+                },
+                {
+                  "value": "12",
+                  "label": "6×"
+                }
+              ],
+              "depends_on": {
+                "key": "azahar_rf_link_resolution",
+                "value": "0"
+              }
+            },
+            {
+              "key": "azahar_rf_dynamic_resolution",
+              "label": "动态分辨率",
+              "type": "enum",
+              "default": "0",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "关"
+                },
+                {
+                  "value": "1",
+                  "label": "开"
+                }
+              ]
+            },
+            {
+              "key": "azahar_rf_antialiasing",
+              "label": "抗锯齿",
+              "type": "enum",
+              "default": "0",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "关"
+                },
+                {
+                  "value": "1",
+                  "label": "MSAA 2×"
+                },
+                {
+                  "value": "2",
+                  "label": "MSAA 4×"
+                },
+                {
+                  "value": "3",
+                  "label": "MSAA 8×"
+                },
+                {
+                  "value": "4",
+                  "label": "MSAA 16×"
+                }
+              ]
+            },
+            {
+              "key": "azahar_rf_screen_supersampling",
+              "label": "缩小时超采样",
+              "type": "enum",
+              "default": "0",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "关"
+                },
+                {
+                  "value": "1",
+                  "label": "开"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "title": "画面缩放",
+          "options": [
+            {
+              "key": "azahar_rf_filter_mode",
+              "label": "画面线性滤波",
+              "type": "enum",
+              "default": "1",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "关"
+                },
+                {
+                  "value": "1",
+                  "label": "开"
+                }
+              ]
+            },
+            {
+              "key": "azahar_rf_screen_upscaling",
+              "label": "画面放大滤镜",
+              "type": "enum",
+              "default": "0",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "常规滤波"
+                },
+                {
+                  "value": "1",
+                  "label": "SGSR1"
+                },
+                {
+                  "value": "2",
+                  "label": "SGSR1 Edge"
+                },
+                {
+                  "value": "3",
+                  "label": "轻量"
+                },
+                {
+                  "value": "4",
+                  "label": "三次插值"
+                }
+              ]
+            },
+            {
+              "key": "azahar_rf_screen_upscaling_sharpness",
+              "label": "放大锐度",
+              "type": "enum",
+              "menu_stepper": true,
+              "default": "100",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "0%"
+                },
+                {
+                  "value": "10",
+                  "label": "10%"
+                },
+                {
+                  "value": "20",
+                  "label": "20%"
+                },
+                {
+                  "value": "30",
+                  "label": "30%"
+                },
+                {
+                  "value": "40",
+                  "label": "40%"
+                },
+                {
+                  "value": "50",
+                  "label": "50%"
+                },
+                {
+                  "value": "60",
+                  "label": "60%"
+                },
+                {
+                  "value": "70",
+                  "label": "70%"
+                },
+                {
+                  "value": "80",
+                  "label": "80%"
+                },
+                {
+                  "value": "90",
+                  "label": "90%"
+                },
+                {
+                  "value": "100",
+                  "label": "100%"
+                },
+                {
+                  "value": "110",
+                  "label": "110%"
+                },
+                {
+                  "value": "120",
+                  "label": "120%"
+                },
+                {
+                  "value": "130",
+                  "label": "130%"
+                },
+                {
+                  "value": "140",
+                  "label": "140%"
+                },
+                {
+                  "value": "150",
+                  "label": "150%"
+                },
+                {
+                  "value": "160",
+                  "label": "160%"
+                },
+                {
+                  "value": "170",
+                  "label": "170%"
+                },
+                {
+                  "value": "180",
+                  "label": "180%"
+                },
+                {
+                  "value": "190",
+                  "label": "190%"
+                },
+                {
+                  "value": "200",
+                  "label": "200%"
+                }
+              ]
+            },
+            {
+              "key": "azahar_rf_screen_upscaling_bottom",
+              "label": "下屏放大滤镜",
+              "type": "enum",
+              "default": "0",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "关"
+                },
+                {
+                  "value": "1",
+                  "label": "开"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "title": "纹理",
+          "options": [
+            {
+              "key": "azahar_rf_texture_sampling",
+              "label": "纹理采样",
+              "type": "enum",
+              "default": "0",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "游戏默认"
+                },
+                {
+                  "value": "1",
+                  "label": "最近邻"
+                },
+                {
+                  "value": "2",
+                  "label": "线性"
+                }
+              ]
+            },
+            {
+              "key": "azahar_rf_custom_textures",
+              "label": "自定义纹理",
+              "type": "enum",
+              "default": "0",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "关"
+                },
+                {
+                  "value": "1",
+                  "label": "开"
+                }
+              ]
+            },
+            {
+              "key": "azahar_rf_preload_textures",
+              "label": "预载纹理（重启生效）",
+              "type": "enum",
+              "default": "0",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "关"
+                },
+                {
+                  "value": "1",
+                  "label": "开"
+                }
+              ],
+              "depends_on": {
+                "key": "azahar_rf_custom_textures",
+                "value": "1"
+              }
+            },
+            {
+              "key": "azahar_rf_async_custom_loading",
+              "label": "异步加载纹理（重启生效）",
+              "type": "enum",
+              "default": "1",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "关"
+                },
+                {
+                  "value": "1",
+                  "label": "开"
+                }
+              ],
+              "depends_on": {
+                "key": "azahar_rf_custom_textures",
+                "value": "1"
+              }
+            },
+            {
+              "key": "azahar_rf_dump_textures",
+              "label": "导出纹理",
+              "type": "enum",
+              "default": "0",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "关"
+                },
+                {
+                  "value": "1",
+                  "label": "开"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "title": "立体画面",
+          "options": [
+            {
+              "key": "azahar_rf_render_3d",
+              "label": "立体 3D 显示",
+              "type": "enum",
+              "default": "0",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "关"
+                },
+                {
+                  "value": "1",
+                  "label": "左右"
+                },
+                {
+                  "value": "2",
+                  "label": "左右全宽"
+                },
+                {
+                  "value": "3",
+                  "label": "红蓝"
+                },
+                {
+                  "value": "4",
+                  "label": "交错"
+                },
+                {
+                  "value": "5",
+                  "label": "反向交错"
+                },
+                {
+                  "value": "6",
+                  "label": "VR"
+                }
+              ]
+            },
+            {
+              "key": "azahar_rf_factor_3d",
+              "label": "立体 3D 深度",
+              "type": "enum",
+              "menu_stepper": true,
+              "default": "0",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "0%"
+                },
+                {
+                  "value": "10",
+                  "label": "10%"
+                },
+                {
+                  "value": "20",
+                  "label": "20%"
+                },
+                {
+                  "value": "30",
+                  "label": "30%"
+                },
+                {
+                  "value": "40",
+                  "label": "40%"
+                },
+                {
+                  "value": "50",
+                  "label": "50%"
+                },
+                {
+                  "value": "60",
+                  "label": "60%"
+                },
+                {
+                  "value": "70",
+                  "label": "70%"
+                },
+                {
+                  "value": "80",
+                  "label": "80%"
+                },
+                {
+                  "value": "90",
+                  "label": "90%"
+                },
+                {
+                  "value": "100",
+                  "label": "100%"
+                }
+              ]
+            },
+            {
+              "key": "azahar_rf_swap_eyes_3d",
+              "label": "交换左右眼",
+              "type": "enum",
+              "default": "0",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "关"
+                },
+                {
+                  "value": "1",
+                  "label": "开"
+                }
+              ]
+            },
+            {
+              "key": "azahar_rf_mono_render_option",
+              "label": "单眼画面",
+              "type": "enum",
+              "default": "0",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "左眼"
+                },
+                {
+                  "value": "1",
+                  "label": "右眼"
+                }
+              ]
+            },
+            {
+              "key": "azahar_rf_disable_right_eye_render",
+              "label": "禁用右眼绘制",
+              "type": "enum",
+              "default": "1",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "关"
+                },
+                {
+                  "value": "1",
+                  "label": "开"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "pausePage": "display"
+    },
+    {
+      "name": "按键与快捷键",
+      "hostPlatforms": [
+        "switch"
+      ],
+      "sections": [
+        {
+          "title": "游戏按键",
+          "options": [
+            {
+              "key": "azahar_rf_map_a",
+              "label": "3DS A",
+              "type": "binding",
+              "default": "A",
+              "binding_target": "map_a"
+            },
+            {
+              "key": "azahar_rf_map_b",
+              "label": "3DS B",
+              "type": "binding",
+              "default": "B",
+              "binding_target": "map_b"
+            },
+            {
+              "key": "azahar_rf_map_x",
+              "label": "3DS X",
+              "type": "binding",
+              "default": "X",
+              "binding_target": "map_x"
+            },
+            {
+              "key": "azahar_rf_map_y",
+              "label": "3DS Y",
+              "type": "binding",
+              "default": "Y",
+              "binding_target": "map_y"
+            },
+            {
+              "key": "azahar_rf_map_up",
+              "label": "十字键上",
+              "type": "binding",
+              "default": "Up",
+              "binding_target": "map_up"
+            },
+            {
+              "key": "azahar_rf_map_down",
+              "label": "十字键下",
+              "type": "binding",
+              "default": "Down",
+              "binding_target": "map_down"
+            },
+            {
+              "key": "azahar_rf_map_left",
+              "label": "十字键左",
+              "type": "binding",
+              "default": "Left",
+              "binding_target": "map_left"
+            },
+            {
+              "key": "azahar_rf_map_right",
+              "label": "十字键右",
+              "type": "binding",
+              "default": "Right",
+              "binding_target": "map_right"
+            },
+            {
+              "key": "azahar_rf_map_l",
+              "label": "3DS L",
+              "type": "binding",
+              "default": "L",
+              "binding_target": "map_l"
+            },
+            {
+              "key": "azahar_rf_map_r",
+              "label": "3DS R",
+              "type": "binding",
+              "default": "R",
+              "binding_target": "map_r"
+            },
+            {
+              "key": "azahar_rf_map_start",
+              "label": "开始",
+              "type": "binding",
+              "default": "Plus",
+              "binding_target": "map_start"
+            },
+            {
+              "key": "azahar_rf_map_select",
+              "label": "选择",
+              "type": "binding",
+              "default": "Minus",
+              "binding_target": "map_select"
+            },
+            {
+              "key": "azahar_rf_map_zl",
+              "label": "3DS ZL",
+              "type": "binding",
+              "default": "ZL",
+              "binding_target": "map_zl"
+            },
+            {
+              "key": "azahar_rf_map_zr",
+              "label": "3DS ZR",
+              "type": "binding",
+              "default": "ZR",
+              "binding_target": "map_zr"
+            }
+          ]
+        },
+        {
+          "title": "功能快捷键",
+          "options": [
+            {
+              "key": "azahar_rf_map_toggle_pointer",
+              "label": "切换触屏指针",
+              "type": "binding",
+              "default": "StickL",
+              "binding_target": "map_toggle_pointer"
+            },
+            {
+              "key": "azahar_rf_map_cycle_layout",
+              "label": "循环双屏布局",
+              "type": "binding",
+              "default": "None",
+              "binding_target": "map_cycle_layout"
+            },
+            {
+              "key": "azahar_rf_map_touch_tap",
+              "label": "点击触屏指针",
+              "type": "binding",
+              "default": "ZR",
+              "binding_target": "map_touch_tap"
+            },
+            {
+              "key": "azahar_rf_map_swap_screens",
+              "label": "交换上下屏",
+              "type": "binding",
+              "default": "None",
+              "binding_target": "map_swap_screens"
+            },
+            {
+              "key": "azahar_rf_menu_hotkey",
+              "label": "暂停菜单",
+              "type": "binding",
+              "default": "ZL+ZR",
+              "binding_target": "menu_hotkey"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "摇杆与体感",
+      "hostPlatforms": [
+        "switch"
+      ],
+      "sections": [
+        {
+          "title": "触屏与摇杆",
+          "options": [
+            {
+              "key": "azahar_rf_stick_deadzone",
+              "label": "摇杆死区",
+              "type": "enum",
+              "menu_stepper": true,
+              "default": "15",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "0%"
+                },
+                {
+                  "value": "1",
+                  "label": "1%"
+                },
+                {
+                  "value": "2",
+                  "label": "2%"
+                },
+                {
+                  "value": "3",
+                  "label": "3%"
+                },
+                {
+                  "value": "4",
+                  "label": "4%"
+                },
+                {
+                  "value": "5",
+                  "label": "5%"
+                },
+                {
+                  "value": "6",
+                  "label": "6%"
+                },
+                {
+                  "value": "7",
+                  "label": "7%"
+                },
+                {
+                  "value": "8",
+                  "label": "8%"
+                },
+                {
+                  "value": "9",
+                  "label": "9%"
+                },
+                {
+                  "value": "10",
+                  "label": "10%"
+                },
+                {
+                  "value": "11",
+                  "label": "11%"
+                },
+                {
+                  "value": "12",
+                  "label": "12%"
+                },
+                {
+                  "value": "13",
+                  "label": "13%"
+                },
+                {
+                  "value": "14",
+                  "label": "14%"
+                },
+                {
+                  "value": "15",
+                  "label": "15%"
+                },
+                {
+                  "value": "16",
+                  "label": "16%"
+                },
+                {
+                  "value": "17",
+                  "label": "17%"
+                },
+                {
+                  "value": "18",
+                  "label": "18%"
+                },
+                {
+                  "value": "19",
+                  "label": "19%"
+                },
+                {
+                  "value": "20",
+                  "label": "20%"
+                },
+                {
+                  "value": "21",
+                  "label": "21%"
+                },
+                {
+                  "value": "22",
+                  "label": "22%"
+                },
+                {
+                  "value": "23",
+                  "label": "23%"
+                },
+                {
+                  "value": "24",
+                  "label": "24%"
+                },
+                {
+                  "value": "25",
+                  "label": "25%"
+                },
+                {
+                  "value": "26",
+                  "label": "26%"
+                },
+                {
+                  "value": "27",
+                  "label": "27%"
+                },
+                {
+                  "value": "28",
+                  "label": "28%"
+                },
+                {
+                  "value": "29",
+                  "label": "29%"
+                },
+                {
+                  "value": "30",
+                  "label": "30%"
+                },
+                {
+                  "value": "31",
+                  "label": "31%"
+                },
+                {
+                  "value": "32",
+                  "label": "32%"
+                },
+                {
+                  "value": "33",
+                  "label": "33%"
+                },
+                {
+                  "value": "34",
+                  "label": "34%"
+                },
+                {
+                  "value": "35",
+                  "label": "35%"
+                },
+                {
+                  "value": "36",
+                  "label": "36%"
+                },
+                {
+                  "value": "37",
+                  "label": "37%"
+                },
+                {
+                  "value": "38",
+                  "label": "38%"
+                },
+                {
+                  "value": "39",
+                  "label": "39%"
+                },
+                {
+                  "value": "40",
+                  "label": "40%"
+                },
+                {
+                  "value": "41",
+                  "label": "41%"
+                },
+                {
+                  "value": "42",
+                  "label": "42%"
+                },
+                {
+                  "value": "43",
+                  "label": "43%"
+                },
+                {
+                  "value": "44",
+                  "label": "44%"
+                },
+                {
+                  "value": "45",
+                  "label": "45%"
+                }
+              ]
+            },
+            {
+              "key": "azahar_rf_pointer_source",
+              "label": "触屏指针来源",
+              "type": "enum",
+              "default": "0",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "左摇杆"
+                },
+                {
+                  "value": "1",
+                  "label": "陀螺仪"
+                },
+                {
+                  "value": "2",
+                  "label": "右摇杆"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "title": "陀螺仪",
+          "options": [
+            {
+              "key": "azahar_rf_gyro_source",
+              "label": "体感来源",
+              "type": "enum",
+              "default": "0",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "自动"
+                },
+                {
+                  "value": "1",
+                  "label": "左手柄"
+                },
+                {
+                  "value": "2",
+                  "label": "右手柄"
+                },
+                {
+                  "value": "3",
+                  "label": "主机"
+                }
+              ]
+            },
+            {
+              "key": "azahar_rf_gyro_orientation",
+              "label": "体感方向",
+              "type": "enum",
+              "default": "0",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "横向"
+                },
+                {
+                  "value": "1",
+                  "label": "纵向"
+                }
+              ]
+            },
+            {
+              "key": "azahar_rf_gyro_sensitivity_x",
+              "label": "陀螺仪横向灵敏度",
+              "type": "enum",
+              "menu_stepper": true,
+              "default": "100",
+              "choices": [
+                {
+                  "value": "10",
+                  "label": "10%"
+                },
+                {
+                  "value": "20",
+                  "label": "20%"
+                },
+                {
+                  "value": "30",
+                  "label": "30%"
+                },
+                {
+                  "value": "40",
+                  "label": "40%"
+                },
+                {
+                  "value": "50",
+                  "label": "50%"
+                },
+                {
+                  "value": "60",
+                  "label": "60%"
+                },
+                {
+                  "value": "70",
+                  "label": "70%"
+                },
+                {
+                  "value": "80",
+                  "label": "80%"
+                },
+                {
+                  "value": "90",
+                  "label": "90%"
+                },
+                {
+                  "value": "100",
+                  "label": "100%"
+                },
+                {
+                  "value": "110",
+                  "label": "110%"
+                },
+                {
+                  "value": "120",
+                  "label": "120%"
+                },
+                {
+                  "value": "130",
+                  "label": "130%"
+                },
+                {
+                  "value": "140",
+                  "label": "140%"
+                },
+                {
+                  "value": "150",
+                  "label": "150%"
+                },
+                {
+                  "value": "160",
+                  "label": "160%"
+                },
+                {
+                  "value": "170",
+                  "label": "170%"
+                },
+                {
+                  "value": "180",
+                  "label": "180%"
+                },
+                {
+                  "value": "190",
+                  "label": "190%"
+                },
+                {
+                  "value": "200",
+                  "label": "200%"
+                },
+                {
+                  "value": "210",
+                  "label": "210%"
+                },
+                {
+                  "value": "220",
+                  "label": "220%"
+                },
+                {
+                  "value": "230",
+                  "label": "230%"
+                },
+                {
+                  "value": "240",
+                  "label": "240%"
+                },
+                {
+                  "value": "250",
+                  "label": "250%"
+                },
+                {
+                  "value": "260",
+                  "label": "260%"
+                },
+                {
+                  "value": "270",
+                  "label": "270%"
+                },
+                {
+                  "value": "280",
+                  "label": "280%"
+                },
+                {
+                  "value": "290",
+                  "label": "290%"
+                },
+                {
+                  "value": "300",
+                  "label": "300%"
+                }
+              ]
+            },
+            {
+              "key": "azahar_rf_gyro_sensitivity_y",
+              "label": "陀螺仪纵向灵敏度",
+              "type": "enum",
+              "menu_stepper": true,
+              "default": "100",
+              "choices": [
+                {
+                  "value": "10",
+                  "label": "10%"
+                },
+                {
+                  "value": "20",
+                  "label": "20%"
+                },
+                {
+                  "value": "30",
+                  "label": "30%"
+                },
+                {
+                  "value": "40",
+                  "label": "40%"
+                },
+                {
+                  "value": "50",
+                  "label": "50%"
+                },
+                {
+                  "value": "60",
+                  "label": "60%"
+                },
+                {
+                  "value": "70",
+                  "label": "70%"
+                },
+                {
+                  "value": "80",
+                  "label": "80%"
+                },
+                {
+                  "value": "90",
+                  "label": "90%"
+                },
+                {
+                  "value": "100",
+                  "label": "100%"
+                },
+                {
+                  "value": "110",
+                  "label": "110%"
+                },
+                {
+                  "value": "120",
+                  "label": "120%"
+                },
+                {
+                  "value": "130",
+                  "label": "130%"
+                },
+                {
+                  "value": "140",
+                  "label": "140%"
+                },
+                {
+                  "value": "150",
+                  "label": "150%"
+                },
+                {
+                  "value": "160",
+                  "label": "160%"
+                },
+                {
+                  "value": "170",
+                  "label": "170%"
+                },
+                {
+                  "value": "180",
+                  "label": "180%"
+                },
+                {
+                  "value": "190",
+                  "label": "190%"
+                },
+                {
+                  "value": "200",
+                  "label": "200%"
+                },
+                {
+                  "value": "210",
+                  "label": "210%"
+                },
+                {
+                  "value": "220",
+                  "label": "220%"
+                },
+                {
+                  "value": "230",
+                  "label": "230%"
+                },
+                {
+                  "value": "240",
+                  "label": "240%"
+                },
+                {
+                  "value": "250",
+                  "label": "250%"
+                },
+                {
+                  "value": "260",
+                  "label": "260%"
+                },
+                {
+                  "value": "270",
+                  "label": "270%"
+                },
+                {
+                  "value": "280",
+                  "label": "280%"
+                },
+                {
+                  "value": "290",
+                  "label": "290%"
+                },
+                {
+                  "value": "300",
+                  "label": "300%"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "pausePage": "controls"
+    },
+    {
+      "name": "性能",
+      "hostPlatforms": [
+        "switch"
+      ],
+      "sections": [
+        {
+          "title": "速度与帧率",
+          "options": [
+            {
+              "key": "azahar_rf_frame_limit",
+              "label": "速度上限",
+              "type": "enum",
+              "menu_stepper": true,
+              "default": "100",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "不限速"
+                },
+                {
+                  "value": "10",
+                  "label": "10%"
+                },
+                {
+                  "value": "20",
+                  "label": "20%"
+                },
+                {
+                  "value": "30",
+                  "label": "30%"
+                },
+                {
+                  "value": "40",
+                  "label": "40%"
+                },
+                {
+                  "value": "50",
+                  "label": "50%"
+                },
+                {
+                  "value": "60",
+                  "label": "60%"
+                },
+                {
+                  "value": "70",
+                  "label": "70%"
+                },
+                {
+                  "value": "80",
+                  "label": "80%"
+                },
+                {
+                  "value": "90",
+                  "label": "90%"
+                },
+                {
+                  "value": "100",
+                  "label": "100%"
+                },
+                {
+                  "value": "110",
+                  "label": "110%"
+                },
+                {
+                  "value": "120",
+                  "label": "120%"
+                },
+                {
+                  "value": "130",
+                  "label": "130%"
+                },
+                {
+                  "value": "140",
+                  "label": "140%"
+                },
+                {
+                  "value": "150",
+                  "label": "150%"
+                },
+                {
+                  "value": "160",
+                  "label": "160%"
+                },
+                {
+                  "value": "170",
+                  "label": "170%"
+                },
+                {
+                  "value": "180",
+                  "label": "180%"
+                },
+                {
+                  "value": "190",
+                  "label": "190%"
+                },
+                {
+                  "value": "200",
+                  "label": "200%"
+                },
+                {
+                  "value": "210",
+                  "label": "210%"
+                },
+                {
+                  "value": "220",
+                  "label": "220%"
+                },
+                {
+                  "value": "230",
+                  "label": "230%"
+                },
+                {
+                  "value": "240",
+                  "label": "240%"
+                },
+                {
+                  "value": "250",
+                  "label": "250%"
+                },
+                {
+                  "value": "260",
+                  "label": "260%"
+                },
+                {
+                  "value": "270",
+                  "label": "270%"
+                },
+                {
+                  "value": "280",
+                  "label": "280%"
+                },
+                {
+                  "value": "290",
+                  "label": "290%"
+                },
+                {
+                  "value": "300",
+                  "label": "300%"
+                },
+                {
+                  "value": "310",
+                  "label": "310%"
+                },
+                {
+                  "value": "320",
+                  "label": "320%"
+                },
+                {
+                  "value": "330",
+                  "label": "330%"
+                },
+                {
+                  "value": "340",
+                  "label": "340%"
+                },
+                {
+                  "value": "350",
+                  "label": "350%"
+                },
+                {
+                  "value": "360",
+                  "label": "360%"
+                },
+                {
+                  "value": "370",
+                  "label": "370%"
+                },
+                {
+                  "value": "380",
+                  "label": "380%"
+                },
+                {
+                  "value": "390",
+                  "label": "390%"
+                },
+                {
+                  "value": "400",
+                  "label": "400%"
+                }
+              ]
+            },
+            {
+              "key": "azahar_rf_cpu_clock_percentage",
+              "label": "模拟 CPU 时钟",
+              "type": "enum",
+              "menu_stepper": true,
+              "default": "100",
+              "choices": [
+                {
+                  "value": "5",
+                  "label": "5%"
+                },
+                {
+                  "value": "10",
+                  "label": "10%"
+                },
+                {
+                  "value": "15",
+                  "label": "15%"
+                },
+                {
+                  "value": "20",
+                  "label": "20%"
+                },
+                {
+                  "value": "25",
+                  "label": "25%"
+                },
+                {
+                  "value": "30",
+                  "label": "30%"
+                },
+                {
+                  "value": "35",
+                  "label": "35%"
+                },
+                {
+                  "value": "40",
+                  "label": "40%"
+                },
+                {
+                  "value": "45",
+                  "label": "45%"
+                },
+                {
+                  "value": "50",
+                  "label": "50%"
+                },
+                {
+                  "value": "55",
+                  "label": "55%"
+                },
+                {
+                  "value": "60",
+                  "label": "60%"
+                },
+                {
+                  "value": "65",
+                  "label": "65%"
+                },
+                {
+                  "value": "70",
+                  "label": "70%"
+                },
+                {
+                  "value": "75",
+                  "label": "75%"
+                },
+                {
+                  "value": "80",
+                  "label": "80%"
+                },
+                {
+                  "value": "85",
+                  "label": "85%"
+                },
+                {
+                  "value": "90",
+                  "label": "90%"
+                },
+                {
+                  "value": "95",
+                  "label": "95%"
+                },
+                {
+                  "value": "100",
+                  "label": "100%"
+                },
+                {
+                  "value": "105",
+                  "label": "105%"
+                },
+                {
+                  "value": "110",
+                  "label": "110%"
+                },
+                {
+                  "value": "115",
+                  "label": "115%"
+                },
+                {
+                  "value": "120",
+                  "label": "120%"
+                },
+                {
+                  "value": "125",
+                  "label": "125%"
+                },
+                {
+                  "value": "130",
+                  "label": "130%"
+                },
+                {
+                  "value": "135",
+                  "label": "135%"
+                },
+                {
+                  "value": "140",
+                  "label": "140%"
+                },
+                {
+                  "value": "145",
+                  "label": "145%"
+                },
+                {
+                  "value": "150",
+                  "label": "150%"
+                },
+                {
+                  "value": "155",
+                  "label": "155%"
+                },
+                {
+                  "value": "160",
+                  "label": "160%"
+                },
+                {
+                  "value": "165",
+                  "label": "165%"
+                },
+                {
+                  "value": "170",
+                  "label": "170%"
+                },
+                {
+                  "value": "175",
+                  "label": "175%"
+                },
+                {
+                  "value": "180",
+                  "label": "180%"
+                },
+                {
+                  "value": "185",
+                  "label": "185%"
+                },
+                {
+                  "value": "190",
+                  "label": "190%"
+                },
+                {
+                  "value": "195",
+                  "label": "195%"
+                },
+                {
+                  "value": "200",
+                  "label": "200%"
+                },
+                {
+                  "value": "205",
+                  "label": "205%"
+                },
+                {
+                  "value": "210",
+                  "label": "210%"
+                },
+                {
+                  "value": "215",
+                  "label": "215%"
+                },
+                {
+                  "value": "220",
+                  "label": "220%"
+                },
+                {
+                  "value": "225",
+                  "label": "225%"
+                },
+                {
+                  "value": "230",
+                  "label": "230%"
+                },
+                {
+                  "value": "235",
+                  "label": "235%"
+                },
+                {
+                  "value": "240",
+                  "label": "240%"
+                },
+                {
+                  "value": "245",
+                  "label": "245%"
+                },
+                {
+                  "value": "250",
+                  "label": "250%"
+                },
+                {
+                  "value": "255",
+                  "label": "255%"
+                },
+                {
+                  "value": "260",
+                  "label": "260%"
+                },
+                {
+                  "value": "265",
+                  "label": "265%"
+                },
+                {
+                  "value": "270",
+                  "label": "270%"
+                },
+                {
+                  "value": "275",
+                  "label": "275%"
+                },
+                {
+                  "value": "280",
+                  "label": "280%"
+                },
+                {
+                  "value": "285",
+                  "label": "285%"
+                },
+                {
+                  "value": "290",
+                  "label": "290%"
+                },
+                {
+                  "value": "295",
+                  "label": "295%"
+                },
+                {
+                  "value": "300",
+                  "label": "300%"
+                },
+                {
+                  "value": "305",
+                  "label": "305%"
+                },
+                {
+                  "value": "310",
+                  "label": "310%"
+                },
+                {
+                  "value": "315",
+                  "label": "315%"
+                },
+                {
+                  "value": "320",
+                  "label": "320%"
+                },
+                {
+                  "value": "325",
+                  "label": "325%"
+                },
+                {
+                  "value": "330",
+                  "label": "330%"
+                },
+                {
+                  "value": "335",
+                  "label": "335%"
+                },
+                {
+                  "value": "340",
+                  "label": "340%"
+                },
+                {
+                  "value": "345",
+                  "label": "345%"
+                },
+                {
+                  "value": "350",
+                  "label": "350%"
+                },
+                {
+                  "value": "355",
+                  "label": "355%"
+                },
+                {
+                  "value": "360",
+                  "label": "360%"
+                },
+                {
+                  "value": "365",
+                  "label": "365%"
+                },
+                {
+                  "value": "370",
+                  "label": "370%"
+                },
+                {
+                  "value": "375",
+                  "label": "375%"
+                },
+                {
+                  "value": "380",
+                  "label": "380%"
+                },
+                {
+                  "value": "385",
+                  "label": "385%"
+                },
+                {
+                  "value": "390",
+                  "label": "390%"
+                },
+                {
+                  "value": "395",
+                  "label": "395%"
+                },
+                {
+                  "value": "400",
+                  "label": "400%"
+                }
+              ]
+            },
+            {
+              "key": "azahar_rf_use_vsync",
+              "label": "垂直同步",
+              "type": "enum",
+              "default": "1",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "关"
+                },
+                {
+                  "value": "1",
+                  "label": "开"
+                }
+              ]
+            },
+            {
+              "key": "azahar_rf_use_skip_duplicate_frames",
+              "label": "跳过重复帧",
+              "type": "enum",
+              "default": "0",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "关"
+                },
+                {
+                  "value": "1",
+                  "label": "开"
+                }
+              ]
+            },
+            {
+              "key": "azahar_rf_use_limit_frames_ahead_of_gpu",
+              "label": "限制 GPU 提前帧数",
+              "type": "enum",
+              "default": "0",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "关"
+                },
+                {
+                  "value": "1",
+                  "label": "开"
+                }
+              ]
+            },
+            {
+              "key": "azahar_rf_async_presentation",
+              "label": "异步显示（重启生效）",
+              "type": "enum",
+              "default": "1",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "关"
+                },
+                {
+                  "value": "1",
+                  "label": "开"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "title": "CPU",
+          "options": [
+            {
+              "key": "azahar_rf_use_cpu_jit",
+              "label": "CPU JIT（重启生效）",
+              "type": "enum",
+              "default": "1",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "关"
+                },
+                {
+                  "value": "1",
+                  "label": "开"
+                }
+              ]
+            },
+            {
+              "key": "azahar_rf_use_fastinterp",
+              "label": "快速解释器（重启生效）",
+              "type": "enum",
+              "default": "1",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "关"
+                },
+                {
+                  "value": "1",
+                  "label": "开"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "图形",
+      "hostPlatforms": [
+        "switch"
+      ],
+      "sections": [
+        {
+          "title": "GPU 与着色器",
+          "options": [
+            {
+              "key": "azahar_rf_simulate_3ds_gpu_timings",
+              "label": "模拟 3DS GPU 时序",
+              "type": "enum",
+              "default": "0",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "关"
+                },
+                {
+                  "value": "1",
+                  "label": "开"
+                }
+              ]
+            },
+            {
+              "key": "azahar_rf_async_shader_compilation",
+              "label": "异步编译着色器（重启生效）",
+              "type": "enum",
+              "default": "1",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "关"
+                },
+                {
+                  "value": "1",
+                  "label": "开"
+                }
+              ]
+            },
+            {
+              "key": "azahar_rf_stand_in_shaders",
+              "label": "编译期间临时着色器",
+              "type": "enum",
+              "default": "1",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "关"
+                },
+                {
+                  "value": "1",
+                  "label": "自动"
+                },
+                {
+                  "value": "2",
+                  "label": "开"
+                }
+              ]
+            },
+            {
+              "key": "azahar_rf_use_hw_shader",
+              "label": "硬件着色器（重启生效）",
+              "type": "enum",
+              "default": "1",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "关"
+                },
+                {
+                  "value": "1",
+                  "label": "开"
+                }
+              ]
+            },
+            {
+              "key": "azahar_rf_spirv_shader_gen",
+              "label": "生成 SPIR-V 着色器（重启生效）",
+              "type": "enum",
+              "default": "1",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "关"
+                },
+                {
+                  "value": "1",
+                  "label": "开"
+                }
+              ]
+            },
+            {
+              "key": "azahar_rf_disable_spirv_optimizer",
+              "label": "停用 SPIR-V 优化器（重启生效）",
+              "type": "enum",
+              "default": "1",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "关"
+                },
+                {
+                  "value": "1",
+                  "label": "开"
+                }
+              ]
+            },
+            {
+              "key": "azahar_rf_shaders_accurate_mul",
+              "label": "着色器精确乘法",
+              "type": "enum",
+              "default": "0",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "关"
+                },
+                {
+                  "value": "1",
+                  "label": "开"
+                }
+              ]
+            },
+            {
+              "key": "azahar_rf_use_disk_shader_cache",
+              "label": "磁盘着色器缓存（重启生效）",
+              "type": "enum",
+              "default": "1",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "关"
+                },
+                {
+                  "value": "1",
+                  "label": "开"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "声音",
+      "hostPlatforms": [
+        "switch"
+      ],
+      "sections": [
+        {
+          "title": "音频",
+          "options": [
+            {
+              "key": "azahar_rf_volume",
+              "label": "音量",
+              "type": "enum",
+              "menu_stepper": true,
+              "default": "100",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "0%"
+                },
+                {
+                  "value": "5",
+                  "label": "5%"
+                },
+                {
+                  "value": "10",
+                  "label": "10%"
+                },
+                {
+                  "value": "15",
+                  "label": "15%"
+                },
+                {
+                  "value": "20",
+                  "label": "20%"
+                },
+                {
+                  "value": "25",
+                  "label": "25%"
+                },
+                {
+                  "value": "30",
+                  "label": "30%"
+                },
+                {
+                  "value": "35",
+                  "label": "35%"
+                },
+                {
+                  "value": "40",
+                  "label": "40%"
+                },
+                {
+                  "value": "45",
+                  "label": "45%"
+                },
+                {
+                  "value": "50",
+                  "label": "50%"
+                },
+                {
+                  "value": "55",
+                  "label": "55%"
+                },
+                {
+                  "value": "60",
+                  "label": "60%"
+                },
+                {
+                  "value": "65",
+                  "label": "65%"
+                },
+                {
+                  "value": "70",
+                  "label": "70%"
+                },
+                {
+                  "value": "75",
+                  "label": "75%"
+                },
+                {
+                  "value": "80",
+                  "label": "80%"
+                },
+                {
+                  "value": "85",
+                  "label": "85%"
+                },
+                {
+                  "value": "90",
+                  "label": "90%"
+                },
+                {
+                  "value": "95",
+                  "label": "95%"
+                },
+                {
+                  "value": "100",
+                  "label": "100%"
+                }
+              ]
+            },
+            {
+              "key": "azahar_rf_enable_audio_stretching",
+              "label": "音频拉伸",
+              "type": "enum",
+              "default": "1",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "关"
+                },
+                {
+                  "value": "1",
+                  "label": "开"
+                }
+              ]
+            },
+            {
+              "key": "azahar_rf_enable_realtime_audio",
+              "label": "实时音频",
+              "type": "enum",
+              "default": "1",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "关"
+                },
+                {
+                  "value": "1",
+                  "label": "开"
+                }
+              ]
+            },
+            {
+              "key": "azahar_rf_simulate_headphones_plugged",
+              "label": "模拟耳机",
+              "type": "enum",
+              "default": "0",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "关"
+                },
+                {
+                  "value": "1",
+                  "label": "开"
+                }
+              ]
+            },
+            {
+              "key": "azahar_rf_audio_emulation",
+              "label": "音频模拟（重启生效）",
+              "type": "enum",
+              "default": "0",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "HLE"
+                },
+                {
+                  "value": "1",
+                  "label": "LLE"
+                },
+                {
+                  "value": "2",
+                  "label": "LLE 多线程"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "系统",
+      "hostPlatforms": [
+        "switch"
+      ],
+      "sections": [
+        {
+          "title": "主机",
+          "options": [
+            {
+              "key": "azahar_rf_is_new_3ds",
+              "label": "New 3DS 模式（重启生效）",
+              "type": "enum",
+              "default": "1",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "关"
+                },
+                {
+                  "value": "1",
+                  "label": "开"
+                }
+              ]
+            },
+            {
+              "key": "azahar_rf_region_value",
+              "label": "主机地区（重启生效）",
+              "type": "enum",
+              "default": "0",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "自动"
+                },
+                {
+                  "value": "1",
+                  "label": "日本"
+                },
+                {
+                  "value": "2",
+                  "label": "美洲"
+                },
+                {
+                  "value": "3",
+                  "label": "欧洲"
+                },
+                {
+                  "value": "4",
+                  "label": "澳洲"
+                },
+                {
+                  "value": "5",
+                  "label": "中国"
+                },
+                {
+                  "value": "6",
+                  "label": "韩国"
+                },
+                {
+                  "value": "7",
+                  "label": "台湾地区"
+                }
+              ]
+            },
+            {
+              "key": "azahar_rf_apply_region_free_patch",
+              "label": "跨区补丁（重启生效）",
+              "type": "enum",
+              "default": "1",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "关"
+                },
+                {
+                  "value": "1",
+                  "label": "开"
+                }
+              ]
+            },
+            {
+              "key": "azahar_rf_use_virtual_sd",
+              "label": "虚拟 SD 卡（重启生效）",
+              "type": "enum",
+              "default": "1",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "关"
+                },
+                {
+                  "value": "1",
+                  "label": "开"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "title": "计步与电池",
+          "options": [
+            {
+              "key": "azahar_rf_steps_per_hour",
+              "label": "每小时计步",
+              "type": "enum",
+              "menu_stepper": true,
+              "default": "0",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "0"
+                },
+                {
+                  "value": "100",
+                  "label": "100"
+                },
+                {
+                  "value": "200",
+                  "label": "200"
+                },
+                {
+                  "value": "300",
+                  "label": "300"
+                },
+                {
+                  "value": "400",
+                  "label": "400"
+                },
+                {
+                  "value": "500",
+                  "label": "500"
+                },
+                {
+                  "value": "600",
+                  "label": "600"
+                },
+                {
+                  "value": "700",
+                  "label": "700"
+                },
+                {
+                  "value": "800",
+                  "label": "800"
+                },
+                {
+                  "value": "900",
+                  "label": "900"
+                },
+                {
+                  "value": "1000",
+                  "label": "1000"
+                },
+                {
+                  "value": "1100",
+                  "label": "1100"
+                },
+                {
+                  "value": "1200",
+                  "label": "1200"
+                },
+                {
+                  "value": "1300",
+                  "label": "1300"
+                },
+                {
+                  "value": "1400",
+                  "label": "1400"
+                },
+                {
+                  "value": "1500",
+                  "label": "1500"
+                },
+                {
+                  "value": "1600",
+                  "label": "1600"
+                },
+                {
+                  "value": "1700",
+                  "label": "1700"
+                },
+                {
+                  "value": "1800",
+                  "label": "1800"
+                },
+                {
+                  "value": "1900",
+                  "label": "1900"
+                },
+                {
+                  "value": "2000",
+                  "label": "2000"
+                },
+                {
+                  "value": "2100",
+                  "label": "2100"
+                },
+                {
+                  "value": "2200",
+                  "label": "2200"
+                },
+                {
+                  "value": "2300",
+                  "label": "2300"
+                },
+                {
+                  "value": "2400",
+                  "label": "2400"
+                },
+                {
+                  "value": "2500",
+                  "label": "2500"
+                },
+                {
+                  "value": "2600",
+                  "label": "2600"
+                },
+                {
+                  "value": "2700",
+                  "label": "2700"
+                },
+                {
+                  "value": "2800",
+                  "label": "2800"
+                },
+                {
+                  "value": "2900",
+                  "label": "2900"
+                },
+                {
+                  "value": "3000",
+                  "label": "3000"
+                },
+                {
+                  "value": "3100",
+                  "label": "3100"
+                },
+                {
+                  "value": "3200",
+                  "label": "3200"
+                },
+                {
+                  "value": "3300",
+                  "label": "3300"
+                },
+                {
+                  "value": "3400",
+                  "label": "3400"
+                },
+                {
+                  "value": "3500",
+                  "label": "3500"
+                },
+                {
+                  "value": "3600",
+                  "label": "3600"
+                },
+                {
+                  "value": "3700",
+                  "label": "3700"
+                },
+                {
+                  "value": "3800",
+                  "label": "3800"
+                },
+                {
+                  "value": "3900",
+                  "label": "3900"
+                },
+                {
+                  "value": "4000",
+                  "label": "4000"
+                },
+                {
+                  "value": "4100",
+                  "label": "4100"
+                },
+                {
+                  "value": "4200",
+                  "label": "4200"
+                },
+                {
+                  "value": "4300",
+                  "label": "4300"
+                },
+                {
+                  "value": "4400",
+                  "label": "4400"
+                },
+                {
+                  "value": "4500",
+                  "label": "4500"
+                },
+                {
+                  "value": "4600",
+                  "label": "4600"
+                },
+                {
+                  "value": "4700",
+                  "label": "4700"
+                },
+                {
+                  "value": "4800",
+                  "label": "4800"
+                },
+                {
+                  "value": "4900",
+                  "label": "4900"
+                },
+                {
+                  "value": "5000",
+                  "label": "5000"
+                },
+                {
+                  "value": "5100",
+                  "label": "5100"
+                },
+                {
+                  "value": "5200",
+                  "label": "5200"
+                },
+                {
+                  "value": "5300",
+                  "label": "5300"
+                },
+                {
+                  "value": "5400",
+                  "label": "5400"
+                },
+                {
+                  "value": "5500",
+                  "label": "5500"
+                },
+                {
+                  "value": "5600",
+                  "label": "5600"
+                },
+                {
+                  "value": "5700",
+                  "label": "5700"
+                },
+                {
+                  "value": "5800",
+                  "label": "5800"
+                },
+                {
+                  "value": "5900",
+                  "label": "5900"
+                },
+                {
+                  "value": "6000",
+                  "label": "6000"
+                },
+                {
+                  "value": "6100",
+                  "label": "6100"
+                },
+                {
+                  "value": "6200",
+                  "label": "6200"
+                },
+                {
+                  "value": "6300",
+                  "label": "6300"
+                },
+                {
+                  "value": "6400",
+                  "label": "6400"
+                },
+                {
+                  "value": "6500",
+                  "label": "6500"
+                },
+                {
+                  "value": "6600",
+                  "label": "6600"
+                },
+                {
+                  "value": "6700",
+                  "label": "6700"
+                },
+                {
+                  "value": "6800",
+                  "label": "6800"
+                },
+                {
+                  "value": "6900",
+                  "label": "6900"
+                },
+                {
+                  "value": "7000",
+                  "label": "7000"
+                },
+                {
+                  "value": "7100",
+                  "label": "7100"
+                },
+                {
+                  "value": "7200",
+                  "label": "7200"
+                },
+                {
+                  "value": "7300",
+                  "label": "7300"
+                },
+                {
+                  "value": "7400",
+                  "label": "7400"
+                },
+                {
+                  "value": "7500",
+                  "label": "7500"
+                },
+                {
+                  "value": "7600",
+                  "label": "7600"
+                },
+                {
+                  "value": "7700",
+                  "label": "7700"
+                },
+                {
+                  "value": "7800",
+                  "label": "7800"
+                },
+                {
+                  "value": "7900",
+                  "label": "7900"
+                },
+                {
+                  "value": "8000",
+                  "label": "8000"
+                },
+                {
+                  "value": "8100",
+                  "label": "8100"
+                },
+                {
+                  "value": "8200",
+                  "label": "8200"
+                },
+                {
+                  "value": "8300",
+                  "label": "8300"
+                },
+                {
+                  "value": "8400",
+                  "label": "8400"
+                },
+                {
+                  "value": "8500",
+                  "label": "8500"
+                },
+                {
+                  "value": "8600",
+                  "label": "8600"
+                },
+                {
+                  "value": "8700",
+                  "label": "8700"
+                },
+                {
+                  "value": "8800",
+                  "label": "8800"
+                },
+                {
+                  "value": "8900",
+                  "label": "8900"
+                },
+                {
+                  "value": "9000",
+                  "label": "9000"
+                },
+                {
+                  "value": "9100",
+                  "label": "9100"
+                },
+                {
+                  "value": "9200",
+                  "label": "9200"
+                },
+                {
+                  "value": "9300",
+                  "label": "9300"
+                },
+                {
+                  "value": "9400",
+                  "label": "9400"
+                },
+                {
+                  "value": "9500",
+                  "label": "9500"
+                },
+                {
+                  "value": "9600",
+                  "label": "9600"
+                },
+                {
+                  "value": "9700",
+                  "label": "9700"
+                },
+                {
+                  "value": "9800",
+                  "label": "9800"
+                },
+                {
+                  "value": "9900",
+                  "label": "9900"
+                },
+                {
+                  "value": "10000",
+                  "label": "10000"
+                }
+              ]
+            },
+            {
+              "key": "azahar_rf_battery_state_source",
+              "label": "电量来源",
+              "type": "enum",
+              "default": "0",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "系统"
+                },
+                {
+                  "value": "1",
+                  "label": "手动"
+                }
+              ]
+            },
+            {
+              "key": "azahar_rf_battery_level",
+              "label": "手动电量档位",
+              "type": "enum",
+              "menu_stepper": true,
+              "default": "0",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "0"
+                },
+                {
+                  "value": "1",
+                  "label": "1"
+                },
+                {
+                  "value": "2",
+                  "label": "2"
+                },
+                {
+                  "value": "3",
+                  "label": "3"
+                },
+                {
+                  "value": "4",
+                  "label": "4"
+                }
+              ]
+            },
+            {
+              "key": "azahar_rf_battery_charging",
+              "label": "模拟充电",
+              "type": "enum",
+              "default": "1",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "关"
+                },
+                {
+                  "value": "1",
+                  "label": "开"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "高级",
+      "hostPlatforms": [
+        "switch"
+      ],
+      "sections": [
+        {
+          "title": "存储与时序",
+          "options": [
+            {
+              "key": "azahar_rf_compress_cia_installs",
+              "label": "压缩 CIA 安装（重启生效）",
+              "type": "enum",
+              "default": "0",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "关"
+                },
+                {
+                  "value": "1",
+                  "label": "开"
+                }
+              ]
+            },
+            {
+              "key": "azahar_rf_async_fs_operations",
+              "label": "异步文件读取（重启生效）",
+              "type": "enum",
+              "default": "1",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "关"
+                },
+                {
+                  "value": "1",
+                  "label": "开"
+                }
+              ]
+            },
+            {
+              "key": "azahar_rf_game_card_read_timing",
+              "label": "游戏卡读盘时序",
+              "type": "enum",
+              "default": "0",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "关"
+                },
+                {
+                  "value": "1",
+                  "label": "开"
+                }
+              ]
+            },
+            {
+              "key": "azahar_rf_deterministic_async_operations",
+              "label": "确定性异步操作（重启生效）",
+              "type": "enum",
+              "default": "0",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "关"
+                },
+                {
+                  "value": "1",
+                  "label": "开"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "遮罩",
+      "pausePage": "display",
+      "displayTab": "遮罩",
+      "sections": [
+        {
+          "title": "",
+          "options": [
+            {
+              "key": "overlayEnabled",
+              "label": "启用遮罩",
+              "type": "bool",
+              "default": false,
+              "overlay_control": true
+            },
+            {
+              "key": "overlayPath",
+              "label": "遮罩 PNG 路径",
+              "type": "string",
+              "default": "",
+              "overlay_control": true
+            },
+            {
+              "key": "overlayLayer",
+              "label": "遮罩层级",
+              "type": "enum",
+              "default": "above",
+              "choices": [
+                {
+                  "value": "above",
+                  "label": "游戏画面上层"
+                },
+                {
+                  "value": "below",
+                  "label": "游戏画面下层"
+                }
+              ],
+              "overlay_control": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "着色器",
+      "pausePage": "display",
+      "displayTab": "着色器",
+      "sections": [
+        {
+          "title": "内置滤镜",
+          "options": [
+            {
+              "key": "azahar_rf_texture_filter",
+              "label": "内置滤镜",
+              "type": "enum",
+              "default": "0",
+              "choices": [
+                {
+                  "value": "0",
+                  "label": "关"
+                },
+                {
+                  "value": "1",
+                  "label": "Anime4K"
+                },
+                {
+                  "value": "2",
+                  "label": "Bicubic"
+                },
+                {
+                  "value": "3",
+                  "label": "ScaleForce"
+                },
+                {
+                  "value": "4",
+                  "label": "xBRZ"
+                },
+                {
+                  "value": "5",
+                  "label": "MMPX"
+                }
+              ],
+              "editor_only": true
+            }
+          ]
+        },
+        {
+          "title": "Slang",
+          "options": [
+            {
+              "key": "shaderEnabled",
+              "label": "启用 Slang 着色器",
+              "type": "bool",
+              "default": false,
+              "editor_only": true
+            },
+            {
+              "key": "shaderPreset",
+              "label": "Slang 预设路径",
+              "type": "string",
+              "default": "",
+              "editor_only": true
+            },
+            {
+              "key": "shaderParameters",
+              "label": "Slang 参数",
+              "type": "string",
+              "default": "{}",
+              "editor_only": true
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "binding_aliases": {
+    "PAD_LB": "L",
+    "PAD_RB": "R",
+    "PAD_LT": "ZL",
+    "PAD_RT": "ZR",
+    "PAD_LSB": "StickL",
+    "PAD_RSB": "StickR",
+    "PAD_START": "Plus",
+    "PAD_BACK": "Minus",
+    "PAD_UP": "Up",
+    "PAD_DOWN": "Down",
+    "PAD_LEFT": "Left",
+    "PAD_RIGHT": "Right",
+    "PAD_A": "A",
+    "PAD_B": "B",
+    "PAD_X": "X",
+    "PAD_Y": "Y",
+    "PAD_LEFTSTICKUP": "LStickUp",
+    "PAD_LEFTSTICKDOWN": "LStickDown",
+    "PAD_LEFTSTICKLEFT": "LStickLeft",
+    "PAD_LEFTSTICKRIGHT": "LStickRight",
+    "PAD_RIGHTSTICKUP": "RStickUp",
+    "PAD_RIGHTSTICKDOWN": "RStickDown",
+    "PAD_RIGHTSTICKLEFT": "RStickLeft",
+    "PAD_RIGHTSTICKRIGHT": "RStickRight",
+    "LB": "L",
+    "RB": "R",
+    "LT": "ZL",
+    "RT": "ZR",
+    "LSB": "StickL",
+    "RSB": "StickR",
+    "START": "Plus",
+    "BACK": "Minus",
+    "SELECT": "Minus",
+    "none": "None",
+    "0": "A",
+    "1": "B",
+    "2": "X",
+    "3": "Y",
+    "4": "Up",
+    "5": "Down",
+    "6": "Left",
+    "7": "Right",
+    "8": "L",
+    "9": "R",
+    "10": "Plus",
+    "11": "Minus",
+    "12": "ZL",
+    "13": "ZR",
+    "14": "StickL",
+    "15": "None",
+    "16": "None"
+  }
+}

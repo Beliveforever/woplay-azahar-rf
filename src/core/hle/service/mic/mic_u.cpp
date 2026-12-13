@@ -17,6 +17,9 @@
 #include "core/hle/kernel/kernel.h"
 #include "core/hle/kernel/shared_memory.h"
 #include "core/hle/service/mic/mic_u.h"
+#ifdef AZAHAR_WOPLAY_MODULE
+namespace Core11::Cast { bool readMicrophone(std::int16_t*, std::size_t); }
+#endif
 
 SERVICE_CONSTRUCT_IMPL(Service::MIC::MIC_U)
 SERIALIZE_EXPORT_IMPL(Service::MIC::MIC_U)
@@ -181,7 +184,30 @@ struct MIC_U::Impl {
             CreateMic();
         }
 
-        AudioCore::Samples samples = mic->Read();
+        AudioCore::Samples samples;
+#ifdef AZAHAR_WOPLAY_MODULE
+        // Each MIC event writes 15 samples. Carry fractional source positions between events.
+        const unsigned hz = GetSampleRateInHz(state.sample_rate);
+        if (remote_rate != hz) {
+            remote_rate = hz;
+            remote_phase = 0;
+        }
+        const unsigned end = remote_phase + 15 * 44100;
+        std::array<s16, 82> pcm{};
+        if (Core11::Cast::readMicrophone(pcm.data(), end / hz)) {
+            const bool biased = encoding == Encoding::PCM8 || encoding == Encoding::PCM16;
+            for (unsigned i = 0; i < 15; ++i) {
+                const auto value = static_cast<u16>(pcm[(remote_phase+i*44100)/hz]) ^
+                                   (biased ? 0x8000 : 0);
+                if (state.sample_size == 16) samples.push_back(static_cast<u8>(value));
+                samples.push_back(static_cast<u8>(value >> 8));
+            }
+            remote_phase = end % hz;
+        } else
+#endif
+        {
+            samples = mic->Read();
+        }
         if (!samples.empty()) {
             // write the samples to sharedmem page
             state.WriteSamples(samples);
@@ -392,6 +418,9 @@ struct MIC_U::Impl {
     u32 client_version = 0;
     bool allow_shell_closed = false;
     bool clamp = false;
+#ifdef AZAHAR_WOPLAY_MODULE
+    unsigned remote_phase{}, remote_rate{};
+#endif
     std::unique_ptr<AudioCore::Input> mic;
     Core::System& system;
     Core::Timing& timing;

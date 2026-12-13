@@ -7,6 +7,9 @@
 #include "common/settings.h"
 #include "core/3ds.h"
 #include "core/frontend/emu_window.h"
+#ifdef AZAHAR_WOPLAY_MODULE
+#include "citra_switch/woplay_layout.h"
+#endif
 #include "core/frontend/input.h"
 
 namespace Frontend {
@@ -159,6 +162,12 @@ bool EmuWindow::TouchPressed(unsigned framebuffer_x, unsigned framebuffer_y) {
         touch_state->touch_x = 1.f - touch_state->touch_x;
     }
 
+#ifdef AZAHAR_WOPLAY_MODULE
+    if (SwitchFrontend::DualScreen::config.rotation >= 2) {
+        touch_state->touch_x = 1.f - touch_state->touch_x;
+        touch_state->touch_y = 1.f - touch_state->touch_y;
+    }
+#endif
     if (!touch_state->touch_pressed) {
         touch_state->press_count++;
     }
@@ -188,6 +197,10 @@ void EmuWindow::TouchMoved(unsigned framebuffer_x, unsigned framebuffer_y) {
 }
 
 void EmuWindow::UpdateCurrentFramebufferLayout(u32 width, u32 height, bool is_portrait_mode) {
+#ifdef AZAHAR_WOPLAY_MODULE
+    const auto& config = SwitchFrontend::DualScreen::config;
+    if (config.rotation % 2) std::swap(width, height);
+#endif
     Layout::FramebufferLayout layout;
     const Settings::LayoutOption layout_option = Settings::values.layout_option.GetValue();
     const Settings::StereoRenderOption stereo_option = get3DMode();
@@ -228,8 +241,27 @@ void EmuWindow::UpdateCurrentFramebufferLayout(u32 width, u32 height, bool is_po
     } else {
         switch (layout_option) {
         case Settings::LayoutOption::CustomLayout:
+#ifdef AZAHAR_WOPLAY_MODULE
+            {
+                layout = {width, height, true, true, {}, {}};
+                const auto rect = [&](int i) -> Common::Rectangle<u32> {
+                    const auto& r = config.screens[i];
+                    const u32 cw = config.rotation % 2 ? 720 : 1280, ch = 921600 / cw;
+                    const u32 w = std::clamp(r.width*width/cw, 1u, width);
+                    const u32 h = std::clamp(r.height*height/ch, 1u, height);
+                    const u32 x = std::min(width-w, r.x*width/cw);
+                    const u32 y = std::min(height-h, r.y*height/ch);
+                    return {x,y,x+w,y+h};
+                };
+                layout.top_screen = rect(config.swap);
+                layout.bottom_screen = rect(!config.swap);
+                layout.top_opacity = config.screens[config.swap].opacity / 100.f;
+                layout.bottom_opacity = config.screens[!config.swap].opacity / 100.f;
+            }
+#else
             layout = Layout::CustomFrameLayout(
                 width, height, Settings::values.swap_screen.GetValue(), is_portrait_mode);
+#endif
             break;
         case Settings::LayoutOption::SingleScreen:
             layout =
@@ -274,6 +306,17 @@ void EmuWindow::UpdateCurrentFramebufferLayout(u32 width, u32 height, bool is_po
     }
 #endif
 
+#ifdef AZAHAR_WOPLAY_MODULE
+    for (int i = 0; i < config.rotation; ++i) {
+        const auto rotate = [width](auto& r) { r = {r.top, width-r.right, r.bottom, width-r.left}; };
+        if (layout.top_screen_enabled) rotate(layout.top_screen);
+        if (layout.bottom_screen_enabled) rotate(layout.bottom_screen);
+        if (layout.additional_screen_enabled) rotate(layout.additional_screen);
+        std::swap(width, height);
+        std::swap(layout.width, layout.height);
+        layout.is_rotated = !layout.is_rotated;
+    }
+#endif
     if (render_full_stereo) {
         layout.width = width * 2;
     }

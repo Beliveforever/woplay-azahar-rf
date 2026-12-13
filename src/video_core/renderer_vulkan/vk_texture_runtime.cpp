@@ -27,6 +27,7 @@
 #include "common/literals.h"
 #include "common/microprofile.h"
 #include "common/scope_exit.h"
+#include "common/settings.h"
 #include "common/trace_markers.h"
 #include "video_core/custom_textures/material.h"
 #include "video_core/frame_state_dump.h"
@@ -230,6 +231,9 @@ vk::ImageSubresourceRange MakeSubresourceRange(vk::ImageAspectFlags aspect, u32 
 }
 
 constexpr u64 UPLOAD_BUFFER_SIZE = 512_MiB;
+#ifdef __SWITCH__
+constexpr u64 SWITCH_UPLOAD_BUFFER_SIZE = 96_MiB;
+#endif
 constexpr u64 DOWNLOAD_BUFFER_SIZE = 16_MiB;
 
 /// The colour format a plain image of a depth format's size is measured with, see
@@ -475,7 +479,13 @@ TextureRuntime::TextureRuntime(const Instance& instance, Scheduler& scheduler,
                                u32 num_swapchain_images_)
     : instance{instance}, scheduler{scheduler}, renderpass_cache{renderpass_cache},
       blit_helper{instance, scheduler, renderpass_cache, update_queue},
-      upload_buffer{instance, scheduler, vk::BufferUsageFlagBits::eTransferSrc, UPLOAD_BUFFER_SIZE,
+      upload_buffer{instance, scheduler, vk::BufferUsageFlagBits::eTransferSrc,
+#ifdef __SWITCH__
+                    Settings::values.custom_textures.GetValue() ? UPLOAD_BUFFER_SIZE
+                                                               : SWITCH_UPLOAD_BUFFER_SIZE,
+#else
+                    UPLOAD_BUFFER_SIZE,
+#endif
                     BufferType::Upload},
       download_buffer{instance, scheduler,
                       vk::BufferUsageFlagBits::eTransferDst |
@@ -3696,9 +3706,14 @@ Sampler::Sampler(TextureRuntime& runtime, const VideoCore::SamplerParams& params
     // are only recommended (not enforced) to follow the mag/min filter in such cases.
     // Adreno drivers are an example of this, as they force linear filtering when using
     // anisotropic filtering.
+#ifdef __SWITCH__
+    // Preserve PICA's filter modes and avoid NVK's Maxwell MIN_ANISO path on Switch.
+    const bool use_anisotropy = false;
+#else
     const bool use_anisotropy = instance.IsAnisotropicFilteringSupported() &&
                                 mag_filter == vk::Filter::eLinear &&
                                 min_filter == vk::Filter::eLinear;
+#endif
 
     const vk::SamplerCreateInfo sampler_info = {
         .pNext = use_border_color ? &border_color_info : nullptr,

@@ -60,6 +60,11 @@ public:
     ~FS_USER() {
         fs_async_worker.WaitForRequests();
     }
+#ifdef __SWITCH__
+    void ShutdownWorker() {
+        fs_async_worker.DrainAndJoin();
+    }
+#endif
 
     // On real HW this is part of FSReg (FSReg:Register). But since that module is only used by
     // loader and pm, which we HLEed, we can just directly use it here

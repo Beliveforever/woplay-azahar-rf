@@ -16,6 +16,13 @@ class Filter;
 
 /// Initializes the logging system. This should be the first thing called in main.
 void Initialize(std::string_view log_file = "");
+#ifdef __SWITCH__
+struct HostLogger {
+    bool (*enabled)(int level);
+    void (*write)(int level, const char* category, const char* message);
+};
+void InitializeHost(HostLogger logger);
+#endif
 #ifdef HAVE_LIBRETRO
 void LibRetroStart(retro_log_printf_t callback);
 #endif

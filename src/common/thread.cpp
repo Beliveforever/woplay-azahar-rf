@@ -58,6 +58,36 @@ void SetCurrentThreadPriority(ThreadPriority new_priority) {
     SetThreadPriority(handle, windows_priority);
 }
 
+#elif defined(__SWITCH__)
+
+extern "C" unsigned svcSetThreadPriority(unsigned handle, unsigned priority);
+constexpr unsigned CurThreadHandle = 0xFFFF8000;
+
+void SetCurrentThreadPriority(ThreadPriority new_priority) {
+    unsigned priority;
+    switch (new_priority) {
+    case ThreadPriority::Low:
+        priority = 51;
+        break;
+    case ThreadPriority::Normal:
+        priority = 44;
+        break;
+    case ThreadPriority::High:
+        priority = 40;
+        break;
+    case ThreadPriority::VeryHigh:
+        priority = 36;
+        break;
+    case ThreadPriority::Critical:
+        priority = 32;
+        break;
+    default:
+        priority = 44;
+        break;
+    }
+    svcSetThreadPriority(CurThreadHandle, priority);
+}
+
 #else
 
 void SetCurrentThreadPriority(ThreadPriority new_priority) {
@@ -106,6 +136,8 @@ void SetCurrentThreadName(const char* name) {
         errno = e;
         LOG_ERROR(Common, "Failed to set thread name to '{}': {}", truncated, GetLastErrorMsg());
     }
+#elif defined(__SWITCH__)
+    (void)name;
 #else
     pthread_setname_np(pthread_self(), name);
 #endif

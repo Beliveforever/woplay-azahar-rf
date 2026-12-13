@@ -3,6 +3,10 @@
 // Refer to the LICENSE.txt file included.
 
 #include <cmath>
+#ifdef __SWITCH__
+#include <fstream>
+#include "common/file_util.h"
+#endif
 #include "common/alignment.h"
 #include "common/checked.h"
 #include "common/data_cache.h"
@@ -27,6 +31,9 @@
 #include "video_core/renderer_vulkan/vk_rasterizer.h"
 #include "video_core/renderer_vulkan/vk_scheduler.h"
 #include "video_core/renderer_vulkan/vk_shader_timing.h"
+#ifdef __SWITCH__
+#include "video_core/renderer_vulkan/vk_switch_render_probe.h"
+#endif
 #include "video_core/shader/generator/pica_fs_config.h"
 #include "video_core/texture/texture_decode.h"
 
@@ -53,6 +60,9 @@ constexpr vk::BufferUsageFlags BUFFER_USAGE =
 
 /// How many states of draws are kept (DrawSite), each in the one slot its hash comes to.
 constexpr u32 DRAW_SITE_BITS = DrawSite::SITE_BITS;
+#ifdef __SWITCH__
+constexpr size_t DEPTH_TRACE_MAX_BYTES = 256_KiB;
+#endif
 
 /// The emulated memory for the host GPU to use where it is
 [[nodiscard]] std::span<u8> PoolForGpu(Memory::MemorySystem& memory) {
@@ -258,6 +268,33 @@ void RasterizerVulkan::TickFrame() {
     res_cache.TickFrame();
     runtime.FreeRetired();
     ++frame_count;
+#ifdef __SWITCH__
+    if (depth_trace_frames != 0 &&
+        (depth_trace.size() >= DEPTH_TRACE_MAX_BYTES || frame_count >= depth_trace_deadline ||
+         (depth_trace_drew_this_frame && --depth_trace_frames == 0))) {
+        depth_trace_frames = 0;
+        const auto path = FileUtil::GetUserPath(FileUtil::UserPath::LogDir) + "depth-trace.txt";
+        std::ofstream out(path, std::ios::binary | std::ios::trunc);
+        out << depth_trace;
+        if (depth_trace.size() >= DEPTH_TRACE_MAX_BYTES) {
+            out << "capture reached size limit\n";
+        }
+        out.close();
+        if (out) {
+            LOG_INFO(Render_Vulkan, "Saved Switch depth trace to {}", path);
+        } else {
+            LOG_ERROR(Render_Vulkan, "Could not save Switch depth trace to {}", path);
+        }
+        depth_trace.clear();
+    }
+    depth_trace_drew_this_frame = false;
+    if (depth_trace_frames == 0 &&
+        SwitchRenderProbe::capture_requested.exchange(false, std::memory_order_relaxed)) {
+        depth_trace = "Azahar-RF Switch Vulkan depth capture\n";
+        depth_trace_frames = 4;
+        depth_trace_deadline = frame_count + 120;
+    }
+#endif
     stand_in_cpu_vertices = 0;
     stand_in_cpu_worst_frame_ms = std::max(stand_in_cpu_worst_frame_ms, stand_in_cpu_frame_ms);
     stand_in_cpu_frame_ms = 0.0;
@@ -827,7 +864,7 @@ bool RasterizerVulkan::AccelerateDrawBatch(bool is_indexed, const VideoCore::Dra
     return drawn;
 }
 
-bool RasterizerVulkan::AccelerateDrawBatchInternal(bool is_indexed) {
+bool RasterizerVulkan::AccelerateDrawBatchInternal(bool is_indexed, bool wait_for_pipeline) {
     if (is_indexed) {
         SetupIndexArray();
     }
@@ -857,7 +894,8 @@ bool RasterizerVulkan::AccelerateDrawBatchInternal(bool is_indexed) {
         waiting_cpu_batch = true;
         return false;
     }
-    GraphicsPipeline* pipeline = pipeline_cache.FindPipeline(pipeline_info, !async_shaders);
+    GraphicsPipeline* pipeline =
+        pipeline_cache.FindPipeline(pipeline_info, wait_for_pipeline || !async_shaders);
     const bool own_there = pipeline != nullptr;
     // Not built yet: drawn with the stand-in for its fragment shader, where that is asked for
     // and can be had at once
@@ -866,7 +904,7 @@ bool RasterizerVulkan::AccelerateDrawBatchInternal(bool is_indexed) {
     PipelineCache::ChosenShader own_shader{};
     bool stood_in = false;
     const u32 not_ready_before = stand_in_not_ready;
-    if (stand_in) {
+    if (stand_in && !wait_for_pipeline) {
         RefreshStandIn();
         const bool for_all =
             (Common::TraceMarkers::Experiments5() & Common::TraceMarkers::StandInForAll) != 0;
@@ -1115,6 +1153,11 @@ void RasterizerVulkan::NoteTexelSteppedUnits(u32 units) {
 }
 
 bool RasterizerVulkan::WantsDepthResets(bool stencil_too) const {
+#ifdef __SWITCH__
+    if (SwitchRenderProbe::mode.load(std::memory_order_relaxed) == SwitchRenderProbe::Mode::KeepDepth) {
+        return false;
+    }
+#endif
     return stencil_too || stencil_tested_frame == 0 ||
            frame_count - stencil_tested_frame > STENCIL_FORGOTTEN_AFTER;
 }
@@ -1138,6 +1181,22 @@ bool RasterizerVulkan::Draw(bool accelerate, bool is_indexed, const VideoCore::D
         !shadow_rendering && regs.framebuffer.framebuffer.GetDepthBufferPhysicalAddress() != 0 &&
         (write_depth_fb || regs.framebuffer.output_merger.depth_test_enable != 0 ||
          (has_stencil && pipeline_info.state.depth_stencil.stencil_test_enable));
+
+#ifdef __SWITCH__
+    // Limit these probes to draws that use the 3D target's depth/stencil attachment. Keep
+    // the original target selection, write masks and PICA register values for each draw.
+    const auto probe_mode = SwitchRenderProbe::mode.load(std::memory_order_relaxed);
+    const bool depth_from_fragcoord =
+        needs_depth_fb && probe_mode == SwitchRenderProbe::Mode::FragmentDepth;
+    const bool preserve_depth = probe_mode == SwitchRenderProbe::Mode::KeepDepth;
+    if (needs_depth_fb && probe_mode == SwitchRenderProbe::Mode::IgnoreDepthTest) {
+        pipeline_info.state.depth_stencil.depth_compare_op.Assign(
+            Pica::FramebufferRegs::CompareFunc::Always);
+    }
+#else
+    constexpr bool depth_from_fragcoord = false;
+    constexpr bool preserve_depth = false;
+#endif
 
     // Games alternate between draws that only touch depth and draws that touch colour (depth
     // pre-passes, occluders for glows, 2D layers). Selecting a different attachment set for each
@@ -1181,7 +1240,7 @@ bool RasterizerVulkan::Draw(bool accelerate, bool is_indexed, const VideoCore::D
     // A draw that replaces depth and stencil in all of its viewport needs nothing of what the
     // depth buffer held there, which can be costly to bring (RasterizerCache::ValidateSurface)
     const bool depth_overwritten =
-        hints.overwrites_depth && write_depth_fb && !shadow_rendering &&
+        !preserve_depth && hints.overwrites_depth && write_depth_fb && !shadow_rendering &&
         (Common::TraceMarkers::Experiments3() & Common::TraceMarkers::LoadOverwrittenDepth) == 0;
     // The same goes for a backdrop: a mesh drawn with the depth test at always, which gives
     // every pixel of its viewport a new depth, and a new stencil or one the game does not
@@ -1195,8 +1254,44 @@ bool RasterizerVulkan::Draw(bool accelerate, bool is_indexed, const VideoCore::D
     // it is, and the pixels of the host the backdrop leaves at the viewport's edge keep the
     // depth the image had, as those beside a viewport narrower than its target do.
     const bool depth_values_reset =
-        !depth_overwritten && hints.resets_depth && write_depth_fb && !shadow_rendering &&
+        !preserve_depth && !depth_overwritten && hints.resets_depth && write_depth_fb &&
+        !shadow_rendering &&
         (Common::TraceMarkers::Experiments3() & Common::TraceMarkers::LoadOverwrittenDepth) == 0;
+#ifdef __SWITCH__
+    if (depth_trace_frames && depth_trace.size() < DEPTH_TRACE_MAX_BYTES) [[unlikely]] {
+        depth_trace_drew_this_frame = true;
+        const auto& merger = regs.framebuffer.output_merger;
+        const auto& raster = regs.rasterizer;
+        const auto viewport = raster.GetViewportRect();
+        depth_trace += fmt::format(
+            "frame={} mode={} vertices={} indexed={} accel={} vs={:016X} c={:08X} d={:08X} "
+            "df={} size={}x{} viewport={},{},{},{} res={} z_test={} z_ref={} z_cmp={} "
+            "z_write={} wbuf={} frag_z={} range={:06X} near={:06X} stencil={} mask={:X} "
+            "alpha={}/{}/{} overwrite={} reset={} own={:X}",
+            frame_count, static_cast<u32>(probe_mode), regs.pipeline.num_vertices,
+            is_indexed, accelerate, pica.vs_setup.GetProgramCodeHash(), target.color_addr,
+            target.depth_addr, target.depth_format, target.width, target.height, viewport.left,
+            viewport.bottom, viewport.right, viewport.top, Settings::values.resolution_factor.GetValue(),
+            merger.depth_test_enable.Value(), static_cast<u32>(merger.depth_test_func.Value()),
+            static_cast<u32>(pipeline_info.state.depth_stencil.depth_compare_op.Value()),
+            write_depth_fb, raster.depthmap_enable == Pica::RasterizerRegs::DepthBuffering::WBuffering,
+            depth_from_fragcoord, raster.viewport_depth_range.Value(),
+            raster.viewport_depth_near_plane.Value(),
+            merger.stencil_test.enable.Value(), pipeline_info.GetFinalColorWriteMask(instance),
+            merger.alpha_test.enable.Value(), static_cast<u32>(merger.alpha_test.func.Value()),
+            merger.alpha_test.ref.Value(), depth_overwritten, depth_values_reset, hints.own_pixel_units);
+        const auto textures = regs.texturing.GetTextures();
+        for (u32 i = 0; i < textures.size(); ++i) {
+            if (textures[i].enabled) {
+                const auto& texture = textures[i].config;
+                depth_trace += fmt::format(" t{}={:08X}/{}x{}/{}", i,
+                                           texture.GetPhysicalAddress(), texture.width.Value(),
+                                           texture.height.Value(), static_cast<u32>(textures[i].format));
+            }
+        }
+        depth_trace += '\n';
+    }
+#endif
     if (depth_values_reset && !depth_reset_told) {
         depth_reset_told = true;
         LOG_INFO(Render_Vulkan,
@@ -1264,8 +1359,9 @@ bool RasterizerVulkan::Draw(bool accelerate, bool is_indexed, const VideoCore::D
     // (Monster Hunter 4 Ultimate). Done as the clears the pass begins with (DrawAsDepthClear):
     // a GPU that renders in tiles then has the depth from the start, to cull hidden geometry
     // with, and does not draw the quad.
-    if (hints.overwrites_depth && hints.vertex_depth && write_depth_fb && needs_depth_fb &&
-        !shadow_rendering && framebuffer->Samples() == 1 && framebuffer->color_level == 0 &&
+    if (!preserve_depth && hints.overwrites_depth && hints.vertex_depth && write_depth_fb &&
+        needs_depth_fb && !shadow_rendering && framebuffer->Samples() == 1 &&
+        framebuffer->color_level == 0 &&
         framebuffer->depth_level == 0 && framebuffer->depth_id &&
         framebuffer->Format(SurfaceType::Depth) != VideoCore::PixelFormat::Invalid &&
         renderpass_cache.OpenFramebuffer() !=
@@ -1324,6 +1420,13 @@ bool RasterizerVulkan::Draw(bool accelerate, bool is_indexed, const VideoCore::D
                 }
                 if (DrawAsDepthClear(framebuffer, area, *hints.vertex_depth, *stencil_value,
                                      colour)) {
+#ifdef __SWITCH__
+                    if (depth_trace_frames && depth_trace.size() < DEPTH_TRACE_MAX_BYTES) {
+                        depth_trace += fmt::format("replacement depth clear d={:08X} z={} s={}\n",
+                                                   target.depth_addr, *hints.vertex_depth,
+                                                   *stencil_value);
+                    }
+#endif
                     renderpass_cache.SetClearDeferral(false);
                     return true;
                 }
@@ -1462,7 +1565,8 @@ bool RasterizerVulkan::Draw(bool accelerate, bool is_indexed, const VideoCore::D
 
     // Sync and bind the texture surfaces
     bool overwrites_color = hints.overwrites_color && write_color_fb && !shadow_rendering;
-    const bool overwrites_depth = hints.overwrites_depth && write_depth_fb && !shadow_rendering;
+    const bool overwrites_depth =
+        !preserve_depth && hints.overwrites_depth && write_depth_fb && !shadow_rendering;
     SyncTextureUnits(framebuffer, draw_rect, overwrites_color, own_pixel_units, hints.texel_bounds);
     framebuffer = fb_helper.Refresh();
     draw_framebuffer = framebuffer;
@@ -1490,7 +1594,9 @@ bool RasterizerVulkan::Draw(bool accelerate, bool is_indexed, const VideoCore::D
 
     // Sync and bind the shader. With Z-buffering the viewport applies the PICA depth range, so
     // the shader does not write depth and the host GPU can reject hidden fragments early.
-    const auto depth_range = Pica::Shader::GetViewportDepthRange(regs.rasterizer);
+    const auto depth_range = depth_from_fragcoord
+                                 ? std::nullopt
+                                 : Pica::Shader::GetViewportDepthRange(regs.rasterizer);
     // A scissor that keeps the inside of a rectangle is done with the scissor of the draw
     const bool host_scissor =
         regs.rasterizer.scissor_test.mode == Pica::RasterizerRegs::ScissorMode::Include;
@@ -1517,20 +1623,22 @@ bool RasterizerVulkan::Draw(bool accelerate, bool is_indexed, const VideoCore::D
         .own_pixel = own_pixel,
         .flat_tables = flat_tables,
     };
-    if (site_matches && site->has_fs && site->fs_depth_from_viewport == depth_range.has_value() &&
+    if (site_matches && site->has_fs && site->fs_depth_from_fragcoord == depth_from_fragcoord &&
+        site->fs_depth_from_viewport == depth_range.has_value() &&
         site->fs_host_scissor == host_scissor && site->fs_color_unused == color_unused &&
         site->fs_rows_from_top == rows_from_top && site->fs_own_pixel == own_pixel &&
         site->fs_flat_tables == flat_tables) {
         pipeline_cache.RestoreShader(ProgramType::FS, site->fs);
     } else {
         pipeline_cache.UseFragmentShader(regs, user_config, depth_range.has_value(), host_scissor,
-                                         color_unused, rows_from_top,
-                                         static_cast<u32>(flat_tables),
-                                         static_cast<u32>(flat_tables >> 32), own_pixel);
+                                         color_unused, rows_from_top, static_cast<u32>(flat_tables),
+                                         static_cast<u32>(flat_tables >> 32), own_pixel,
+                                         depth_from_fragcoord);
         if (site) {
             site->fs = pipeline_cache.ChosenFor(ProgramType::FS);
             site->has_fs = true;
             site->fs_depth_from_viewport = depth_range.has_value();
+            site->fs_depth_from_fragcoord = depth_from_fragcoord;
             site->fs_host_scissor = host_scissor;
             site->fs_color_unused = color_unused;
             site->fs_rows_from_top = static_cast<u8>(rows_from_top);
@@ -1549,6 +1657,7 @@ bool RasterizerVulkan::Draw(bool accelerate, bool is_indexed, const VideoCore::D
             fs.lighting.FoldFlatTables(static_cast<u32>(flat_tables),
                                        static_cast<u32>(flat_tables >> 32));
             fs.framebuffer.depth_from_viewport.Assign(depth_range.has_value());
+            fs.framebuffer.depth_from_fragcoord.Assign(depth_from_fragcoord);
             fs.texture.rows_from_top.Assign(rows_from_top);
             fs.texture.own_pixel.Assign(own_pixel);
             if (host_scissor && fs.framebuffer.scissor_test_mode ==
@@ -1703,7 +1812,7 @@ bool RasterizerVulkan::Draw(bool accelerate, bool is_indexed, const VideoCore::D
     bool succeeded = true;
     draw_recorded = false;
     if (accelerate) {
-        succeeded = AccelerateDrawBatchInternal(is_indexed);
+        succeeded = AccelerateDrawBatchInternal(is_indexed, depth_from_fragcoord);
     } else {
         const u32 vertex_count = static_cast<u32>(vertex_batch.size());
         const u32 vertex_size = vertex_count * sizeof(HardwareVertex);
@@ -1726,7 +1835,7 @@ bool RasterizerVulkan::Draw(bool accelerate, bool is_indexed, const VideoCore::D
         if (stand_in) {
             RefreshStandIn();
         }
-        if (stand_in || stand_in_cpu_draw) {
+        if (!depth_from_fragcoord && (stand_in || stand_in_cpu_draw)) {
             draw.pipeline = pipeline_cache.FindPipeline(pipeline_info, false, false);
             if (!draw.pipeline && stand_in) {
                 draw.pipeline = FindStandIn(draw.info, draw.bindings, own_shader);
@@ -1735,7 +1844,7 @@ bool RasterizerVulkan::Draw(bool accelerate, bool is_indexed, const VideoCore::D
         }
         // (A draw shaded here only so as not to be left out is not waited for: StandInOnCpu)
         bool waited = false;
-        if (!draw.pipeline && !stand_in_cpu_draw) {
+        if (!draw.pipeline && (!stand_in_cpu_draw || depth_from_fragcoord)) {
             draw.pipeline = pipeline_cache.FindPipeline(pipeline_info, true);
             waited = true;
         }
@@ -2268,6 +2377,13 @@ bool RasterizerVulkan::AccelerateTextureCopy(const Pica::DisplayTransferConfig& 
     bound_target.valid = false;
     CITRA_FRAME_DUMP_GPU_TIME(scheduler, "what came before this texture copy");
     const bool done = res_cache.AccelerateTextureCopy(config);
+#ifdef __SWITCH__
+    if (depth_trace_frames && depth_trace.size() < DEPTH_TRACE_MAX_BYTES) {
+        depth_trace += fmt::format("texture copy {:08X} -> {:08X} size={} vk={}\n",
+                                   config.GetPhysicalInputAddress(), config.GetPhysicalOutputAddress(),
+                                   config.texture_copy.size, done);
+    }
+#endif
     CITRA_FRAME_DUMP_GPU_TIME(scheduler, "texture copy");
     return done;
 }
@@ -2277,6 +2393,11 @@ bool RasterizerVulkan::AccelerateFill(const Pica::MemoryFillConfig& config) {
     bound_target.valid = false;
     CITRA_FRAME_DUMP_GPU_TIME(scheduler, "what came before this fill");
     const bool done = res_cache.AccelerateFill(config);
+#ifdef __SWITCH__
+    if (depth_trace_frames && depth_trace.size() < DEPTH_TRACE_MAX_BYTES) {
+        depth_trace += fmt::format("fill {} vk={}\n", config.DebugName(), done);
+    }
+#endif
     CITRA_FRAME_DUMP_GPU_TIME(scheduler, "fill");
     return done;
 }

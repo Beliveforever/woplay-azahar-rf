@@ -198,3 +198,24 @@ if (USE_SYSTEM_XXHASH)
 else()
     target_link_libraries(citra_common PUBLIC xxHash::xxhash)
 endif()
+
+target_sources(citra_common PRIVATE
+    deko3d_name.h
+    horizon_boost.cpp
+    horizon_boost.h
+    horizon_clocks.cpp
+    horizon_clocks.h
+    horizon_display.cpp
+    horizon_display.h
+    horizon_meminfo.cpp
+    horizon_meminfo.h
+    horizon_profiling.cpp
+    horizon_profiling.h
+    horizon_thread.cpp
+    horizon_thread.h
+)
+if (DEKOPON)
+    set_source_files_properties(horizon_boost.cpp horizon_clocks.cpp horizon_display.cpp horizon_meminfo.cpp
+                                horizon_profiling.cpp horizon_thread.cpp
+                                PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+endif()

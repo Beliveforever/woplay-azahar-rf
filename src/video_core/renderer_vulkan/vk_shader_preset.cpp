@@ -11,6 +11,14 @@
 // (After Vulkan's headers as the renderer has them)
 #include <vk_mem_alloc.h>
 
+#ifdef AZAHAR_WOPLAY_MODULE
+#include "citra_switch/woplay_effects.h"
+namespace Vulkan {
+struct ShaderPresetRunner::Library {
+    std::array<u64, 2> ticks{};
+    std::size_t last_frame = ~std::size_t{};
+};
+#else
 #define LIBRA_RUNTIME_VULKAN
 #include "video_core/renderer_vulkan/librashader/librashader_ld.h"
 
@@ -40,10 +48,16 @@ std::string ErrorText(const libra_instance_t& api, libra_error_t error) {
 }
 
 } // Anonymous namespace
+#endif
 
 ShaderPresetRunner::ShaderPresetRunner(const Instance& instance_, Scheduler& scheduler_,
                                        vk::Format source_format_)
     : instance{instance_}, scheduler{scheduler_}, source_format{source_format_} {
+#ifdef AZAHAR_WOPLAY_MODULE
+    library = std::make_unique<Library>();
+    WoEffects::Setup(instance.GetPhysicalDevice(), instance.GetDevice(), instance.GetGraphicsQueue(),
+                     instance.GetGraphicsQueueFamilyIndex());
+#endif
     // The screen's picture is drawn whole, and read by the preset's first pass
     const vk::AttachmentDescription attachment{
         .format = source_format,
@@ -93,10 +107,18 @@ ShaderPresetRunner::ShaderPresetRunner(const Instance& instance_, Scheduler& sch
 ShaderPresetRunner::~ShaderPresetRunner() {
     // (The renderer is through with the GPU by now)
     Free();
+#ifdef AZAHAR_WOPLAY_MODULE
+    WoEffects::Shutdown();
+#endif
     instance.GetDevice().destroyRenderPass(source_pass);
 }
 
 void ShaderPresetRunner::Load(const std::string& path) {
+#ifdef AZAHAR_WOPLAY_MODULE
+    scheduler.Finish();
+    active = WoEffects::Reload();
+    if (!active) Free();
+#else
     if (path == loaded_path) {
         return;
     }
@@ -171,16 +193,36 @@ void ShaderPresetRunner::Load(const std::string& path) {
     }
     active = true;
     LOG_INFO(Render_Vulkan, "Shader preset {} loaded", path);
+#endif
 }
 
 ShaderPresetRunner::Target ShaderPresetRunner::Source(u32 screen, u32 width, u32 height) {
     Image& source = sources[screen];
     Ensure(source, width, height, source_format,
-           vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eSampled, true);
+           vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eSampled |
+               vk::ImageUsageFlagBits::eTransferSrc, true);
     return Target{source_pass, source.framebuffer};
 }
 
 vk::ImageView ShaderPresetRunner::Run(u32 screen, u32 width, u32 height) {
+#ifdef AZAHAR_WOPLAY_MODULE
+    if (!active || screen >= sources.size() || !sources[screen].image || !width || !height) return {};
+    // Retire the submission before reusing a chain's two sets of uniforms and descriptors.
+    const auto slot = frame_count % library->ticks.size();
+    if (library->last_frame != frame_count) {
+        if (library->ticks[slot]) scheduler.Wait(library->ticks[slot]);
+        WoEffects::BeginFrame(slot);
+        library->last_frame = frame_count;
+    }
+    const auto& src = sources[screen];
+    VkImageView view{};
+    scheduler.Record([screen, width, height, &src, &view](vk::CommandBuffer cmd) {
+        view = WoEffects::Process(cmd, screen, src.image, src.width, src.height, width, height);
+    });
+    scheduler.WaitWorker();
+    library->ticks[slot] = scheduler.CurrentTick();
+    return view;
+#else
     if (!active || screen >= chains.size() || !chains[screen] || !sources[screen].image ||
         width == 0 || height == 0) {
         return {};
@@ -253,10 +295,12 @@ vk::ImageView ShaderPresetRunner::Run(u32 screen, u32 width, u32 height) {
                                vk::PipelineStageFlagBits::eFragmentShader, {}, {}, {}, after);
     });
     return output.view;
+#endif
 }
 
 void ShaderPresetRunner::Free() {
     active = false;
+#ifndef AZAHAR_WOPLAY_MODULE
     if (library) {
         for (void*& chain : chains) {
             if (chain) {
@@ -266,6 +310,7 @@ void ShaderPresetRunner::Free() {
             }
         }
     }
+#endif
     for (Image& image : sources) {
         Destroy(image);
     }

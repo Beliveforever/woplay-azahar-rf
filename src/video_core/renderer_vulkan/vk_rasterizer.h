@@ -6,6 +6,7 @@
 
 #include <memory>
 #include <optional>
+#include <string>
 #include <unordered_map>
 #include <unordered_set>
 #include "video_core/rasterizer_accelerated.h"
@@ -178,7 +179,7 @@ private:
                           float depth, u8 stencil, const std::optional<std::array<u8, 4>>& colour);
 
     /// Internal implementation for AccelerateDrawBatch
-    bool AccelerateDrawBatchInternal(bool is_indexed);
+    bool AccelerateDrawBatchInternal(bool is_indexed, bool wait_for_pipeline);
 
     /// Setup index array for AccelerateDrawBatch: uploads the indices where that is needed and
     /// says where the draw finds them (index_binding)
@@ -485,6 +486,12 @@ private:
     BoundTarget bound_target{};
     std::unordered_map<PAddr, TargetUse> target_use;
     u64 frame_count{1};
+#ifdef __SWITCH__
+    std::string depth_trace;
+    u64 depth_trace_deadline{};
+    u32 depth_trace_frames{};
+    bool depth_trace_drew_this_frame{};
+#endif
     u64 target_use_frame{};
     bool target_redrawn{};
 

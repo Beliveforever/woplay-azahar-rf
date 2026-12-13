@@ -450,7 +450,7 @@ bool CanAtomicRename() {
 }
 
 bool SyncDirectory(const std::string& path) {
-#if defined(_WIN32) || defined(HAVE_LIBRETRO_VFS)
+#if defined(_WIN32) || defined(HAVE_LIBRETRO_VFS) || defined(__SWITCH__)
     (void)path;
     return true;
 #else
@@ -1003,6 +1003,11 @@ void SetUserPath(const std::string& path) {
         g_paths.emplace(UserPath::CacheDir, user_path + CACHE_DIR DIR_SEP);
 #elif defined(ANDROID) && !defined(HAVE_LIBRETRO_VFS)
         user_path = "/";
+        g_paths.emplace(UserPath::ConfigDir, user_path + CONFIG_DIR DIR_SEP);
+        g_paths.emplace(UserPath::CacheDir, user_path + CACHE_DIR DIR_SEP);
+#elif defined(__SWITCH__)
+        user_path = "sdmc:/switch/azahar-rf/";
+        FileUtil::CreateFullPath(user_path);
         g_paths.emplace(UserPath::ConfigDir, user_path + CONFIG_DIR DIR_SEP);
         g_paths.emplace(UserPath::CacheDir, user_path + CACHE_DIR DIR_SEP);
 #else
@@ -1563,6 +1568,28 @@ static std::size_t pread(int fd, void* buf, std::size_t count, uint64_t offset) 
         return std::numeric_limits<std::size_t>::max();
     }
     return read_bytes;
+}
+#elif defined(__SWITCH__)
+static std::size_t pread(int fd, void* buf, std::size_t count, uint64_t offset) {
+    const off_t orig = lseek(fd, 0, SEEK_CUR);
+    if (orig == static_cast<off_t>(-1) ||
+        lseek(fd, static_cast<off_t>(offset), SEEK_SET) == static_cast<off_t>(-1)) {
+        return static_cast<std::size_t>(-1);
+    }
+    std::size_t total = 0;
+    while (total < count) {
+        const ssize_t n = read(fd, static_cast<char*>(buf) + total, count - total);
+        if (n < 0) {
+            lseek(fd, orig, SEEK_SET);
+            return static_cast<std::size_t>(-1);
+        }
+        if (n == 0) {
+            break;
+        }
+        total += static_cast<std::size_t>(n);
+    }
+    lseek(fd, orig, SEEK_SET);
+    return total;
 }
 #else
 #define pread ::pread

@@ -22,6 +22,10 @@
 #include "common/logging/log.h"
 #include "common/trace_markers.h"
 
+#ifdef __SWITCH__
+#include "common/horizon_thread.h"
+#endif
+
 #ifdef __linux__
 #include <fcntl.h>
 #include <sched.h>
@@ -118,7 +122,11 @@ double ToSeconds(Clock::duration duration) {
 
 /// CPU time the calling thread has used, or -1 where that is not known.
 Nanos ThreadCpuTime() {
-#if defined(__linux__) || defined(__APPLE__)
+#if defined(__SWITCH__)
+    if (const auto us = Horizon::GetCurrentThreadCpuTimeUs(); us != 0) {
+        return static_cast<Nanos>(us) * 1000;
+    }
+#elif defined(__linux__) || defined(__APPLE__)
     timespec time{};
     if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &time) == 0) {
         return static_cast<Nanos>(time.tv_sec) * 1'000'000'000 + time.tv_nsec;

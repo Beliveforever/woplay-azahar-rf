@@ -634,15 +634,15 @@ bool Instance::CreateDevice() {
                 .sampleRateShading = features.sampleRateShading,
                 .logicOp = features.logicOp,
                 .samplerAnisotropy = features.samplerAnisotropy,
-                .fragmentStoresAndAtomics = features.fragmentStoresAndAtomics,
-                .shaderStorageImageMultisample = features.shaderStorageImageMultisample,
-                .shaderClipDistance = features.shaderClipDistance,
                 // ETC1 textures kept in their blocks (Instance::GetEtcBlockTraits)
                 .textureCompressionETC2 = features.textureCompressionETC2,
 #ifdef CITRA_ENABLE_TRACE_MARKERS
                 // Measuring: how often the pixels of a render pass are shaded (GpuPassMeter)
                 .pipelineStatisticsQuery = features.pipelineStatisticsQuery,
 #endif
+                .fragmentStoresAndAtomics = features.fragmentStoresAndAtomics,
+                .shaderStorageImageMultisample = features.shaderStorageImageMultisample,
+                .shaderClipDistance = features.shaderClipDistance,
             },
         },
         vk::PhysicalDevicePortabilitySubsetFeaturesKHR{},

@@ -39,12 +39,14 @@ else()
     target_link_libraries(boost_serialization PUBLIC boost)
 
     # Boost::iostreams
-    add_library(
-        boost_iostreams
-        STATIC
+    set(boost_iostreams_SRC
         ${CMAKE_SOURCE_DIR}/externals/boost/libs/iostreams/src/file_descriptor.cpp
-        ${CMAKE_SOURCE_DIR}/externals/boost/libs/iostreams/src/mapped_file.cpp
     )
+    if (NOT DEKOPON)
+        list(APPEND boost_iostreams_SRC
+            ${CMAKE_SOURCE_DIR}/externals/boost/libs/iostreams/src/mapped_file.cpp)
+    endif()
+    add_library(boost_iostreams STATIC ${boost_iostreams_SRC})
     target_link_libraries(boost_iostreams PUBLIC boost)
     # Add additional boost libs here; remember to ALIAS them in the root CMakeLists!
 endif()
@@ -72,6 +74,11 @@ else()
     set(CRYPTOPP_BUILD_TESTING OFF CACHE BOOL "")
     set(CRYPTOPP_INSTALL OFF CACHE BOOL "")
     add_subdirectory(cryptopp EXCLUDE_FROM_ALL)
+    if (DEKOPON)
+        # Use arc4random from libnx over the Unix /dev/urandom
+        target_compile_definitions(cryptopp PUBLIC OS_RNG_AVAILABLE NONBLOCKING_RNG_AVAILABLE)
+        target_compile_definitions(cryptopp PRIVATE USE_FREEBSD_ARC4RANDOM CRYPTOPP_NO_CPU_FEATURE_PROBES)
+    endif()
 endif()
 
 # dds-ktx
@@ -110,6 +117,16 @@ if ("arm64" IN_LIST ARCHITECTURE)
         target_link_libraries(oaknut INTERFACE merry::oaknut)
     else()
         add_subdirectory(oaknut EXCLUDE_FROM_ALL)
+    endif()
+    if (DEKOPON)
+        add_library(oaknut_horizon_jit STATIC
+            switch_stubs/oaknut/horizon_jit.cpp
+            switch_stubs/oaknut/horizon_jit.h
+        )
+        target_include_directories(oaknut_horizon_jit PUBLIC switch_stubs)
+        target_include_directories(oaknut INTERFACE
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/switch_stubs>)
+        target_link_libraries(oaknut INTERFACE $<BUILD_INTERFACE:oaknut_horizon_jit>)
     endif()
 endif()
 
@@ -193,6 +210,11 @@ if (USE_SYSTEM_TEAKRA)
     message(STATUS "Using system Teakra")
 else()
     message(STATUS "Using bundled Teakra")
+    if ("x86_64" IN_LIST ARCHITECTURE)
+        set(TEAKRA_ENABLE_JIT ON)
+    else()
+        set(TEAKRA_ENABLE_JIT OFF)
+    endif()
     add_subdirectory(teakra EXCLUDE_FROM_ALL)
 endif()
 
@@ -326,7 +348,31 @@ else()
 endif()
 
 # OpenSSL
-if (USE_SYSTEM_OPENSSL)
+if (DEKOPON)
+    set(HAVE_ARC4RANDOM_BUF 1 CACHE INTERNAL "newlib provides arc4random_buf")
+    set(HAVE_ARC4RANDOM_UNIFORM 1 CACHE INTERNAL "newlib provides arc4random_uniform")
+    set(HAVE_ENDIAN_H 1 CACHE INTERNAL "libressl_horizon provides endian.h")
+
+    set(LIBRESSL_SKIP_INSTALL ON CACHE BOOL "")
+    set(OPENSSLDIR "/switch/azahar/ssl")
+    add_subdirectory(libressl EXCLUDE_FROM_ALL)
+
+    target_sources(crypto_obj PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/libressl/crypto/crypto_lock.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/libressl_horizon/ui_horizon.c")
+
+    foreach(lssl_target crypto_obj ssl_obj)
+        target_include_directories(${lssl_target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/libressl_horizon")
+        target_compile_definitions(${lssl_target} PRIVATE _GNU_SOURCE SSIZE_MAX=__LONG_MAX__ HAVE_INET_NTOP)
+        target_disable_warnings(${lssl_target})
+    endforeach()
+
+    target_include_directories(ssl INTERFACE ./libressl/include)
+    target_disable_warnings(ssl)
+    get_directory_property(OPENSSL_LIBRARIES
+        DIRECTORY libressl
+        DEFINITION OPENSSL_LIBS)
+elseif (USE_SYSTEM_OPENSSL)
     find_package(OpenSSL 1.1)
     set(OPENSSL_LIBRARIES OpenSSL::SSL OpenSSL::Crypto)
 else()
@@ -523,6 +569,13 @@ if (ENABLE_VULKAN)
     if (ANDROID AND "arm64" IN_LIST ARCHITECTURE)
         add_subdirectory(libadrenotools EXCLUDE_FROM_ALL)
     endif()
+endif()
+
+if (DEKOPON AND ENABLE_VULKAN)
+    find_library(MESA_SWITCH_VULKAN vulkan REQUIRED)
+    find_library(WOPLAY_EXPAT expat REQUIRED)
+    add_library(nxvk INTERFACE)
+    target_link_libraries(nxvk INTERFACE "${MESA_SWITCH_VULKAN}" "${WOPLAY_EXPAT}" z zstd)
 endif()
 
 if(NOT USE_SYSTEM_XXHASH)

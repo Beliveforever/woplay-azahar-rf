@@ -308,6 +308,9 @@ void RenderManager::BeginRendering(const Framebuffer* framebuffer, Common::Recta
             render_pass = GetRenderpassBeginningWith(color, depth, color_load, depth_load,
                                                      store_depth, color_input);
         }
+#ifndef __SWITCH__
+        // Store depth and stencil on Switch. A later pass can test them even after many
+        // frames that clear the same area before reading it.
         if (depth != PixelFormat::Invalid && store_depth && attached[1]) {
             // Whether this pass's depth is likely to be read: see DepthStorePolicy
             next_depth = attached[1];
@@ -321,6 +324,7 @@ void RenderManager::BeginRendering(const Framebuffer* framebuffer, Common::Recta
                     color, depth, color_load, depth_load, false, color_input);
             }
         }
+#endif
     }
     RenderPass new_pass = {
         .framebuffer = framebuffer->Handle(),
@@ -793,29 +797,48 @@ void RenderManager::EndPass() {
                       shadow_rendering = shadow_rendering, target = pass_target,
                       draws = pass_draws](vk::CommandBuffer cmdbuf) {
         u32 num_barriers = 0;
-        vk::PipelineStageFlags pipeline_flags{};
-        vk::AccessFlags src_access_flags{};
+        vk::PipelineStageFlags src_stages{};
+        vk::PipelineStageFlags dst_stages = vk::PipelineStageFlagBits::eFragmentShader |
+                                           vk::PipelineStageFlagBits::eComputeShader |
+                                           vk::PipelineStageFlagBits::eTransfer;
         std::array<vk::ImageMemoryBarrier, 4> barriers;
         for (u32 i = 0; i < images.size(); i++) {
             if (!images[i]) {
                 continue;
             }
             const bool is_color = static_cast<bool>(aspects[i] & vk::ImageAspectFlagBits::eColor);
-            if (is_color) {
-                pipeline_flags |= shadow_rendering
-                                      ? vk::PipelineStageFlagBits::eFragmentShader
-                                      : vk::PipelineStageFlagBits::eColorAttachmentOutput;
-                src_access_flags = shadow_rendering ? vk::AccessFlagBits::eShaderWrite
-                                                    : vk::AccessFlagBits::eColorAttachmentWrite;
+            vk::AccessFlags src_access{};
+            vk::AccessFlags dst_access = vk::AccessFlagBits::eShaderRead |
+                                         vk::AccessFlagBits::eTransferRead |
+                                         vk::AccessFlagBits::eTransferWrite;
+            if (shadow_rendering) {
+                src_stages |= vk::PipelineStageFlagBits::eFragmentShader;
+                src_access = vk::AccessFlagBits::eShaderWrite;
+            } else if (is_color) {
+                src_stages |= vk::PipelineStageFlagBits::eColorAttachmentOutput;
+                src_access = vk::AccessFlagBits::eColorAttachmentWrite;
             } else {
-                pipeline_flags |= vk::PipelineStageFlagBits::eEarlyFragmentTests |
-                                  vk::PipelineStageFlagBits::eLateFragmentTests;
-                src_access_flags = vk::AccessFlagBits::eDepthStencilAttachmentWrite;
+                src_stages |= vk::PipelineStageFlagBits::eEarlyFragmentTests |
+                              vk::PipelineStageFlagBits::eLateFragmentTests;
+                src_access = vk::AccessFlagBits::eDepthStencilAttachmentWrite;
+            }
+            // In GENERAL layout, the next pass can load and reuse the same attachments
+            // without an intervening layout transition.
+            if (is_color) {
+                dst_stages |= vk::PipelineStageFlagBits::eColorAttachmentOutput;
+                dst_access |= vk::AccessFlagBits::eColorAttachmentRead |
+                              vk::AccessFlagBits::eColorAttachmentWrite |
+                              vk::AccessFlagBits::eInputAttachmentRead |
+                              vk::AccessFlagBits::eShaderWrite;
+            } else {
+                dst_stages |= vk::PipelineStageFlagBits::eEarlyFragmentTests |
+                              vk::PipelineStageFlagBits::eLateFragmentTests;
+                dst_access |= vk::AccessFlagBits::eDepthStencilAttachmentRead |
+                              vk::AccessFlagBits::eDepthStencilAttachmentWrite;
             }
             barriers[num_barriers++] = vk::ImageMemoryBarrier{
-                .srcAccessMask = src_access_flags,
-                .dstAccessMask =
-                    vk::AccessFlagBits::eShaderRead | vk::AccessFlagBits::eTransferRead,
+                .srcAccessMask = src_access,
+                .dstAccessMask = dst_access,
                 .oldLayout = vk::ImageLayout::eGeneral,
                 .newLayout = vk::ImageLayout::eGeneral,
                 .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
@@ -835,11 +858,9 @@ void RenderManager::EndPass() {
         if (num_barriers == 0) {
             return;
         }
-        cmdbuf.pipelineBarrier(pipeline_flags,
-                               vk::PipelineStageFlagBits::eFragmentShader |
-                                   vk::PipelineStageFlagBits::eTransfer,
-                               vk::DependencyFlagBits::eByRegion, 0, nullptr, 0, nullptr,
-                               num_barriers, barriers.data());
+        // A later shader can sample pixels outside the framebuffer region it writes.
+        cmdbuf.pipelineBarrier(src_stages, dst_stages, {}, 0, nullptr, 0, nullptr, num_barriers,
+                               barriers.data());
     });
 
     if (pass_held) {

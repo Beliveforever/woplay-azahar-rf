@@ -36,6 +36,7 @@ struct DrawSite {
     bool has_gs{};
     bool has_fs{};
     bool fs_depth_from_viewport{};
+    bool fs_depth_from_fragcoord{};
     bool fs_host_scissor{};
     bool fs_color_unused{};
     u8 fs_rows_from_top{};
