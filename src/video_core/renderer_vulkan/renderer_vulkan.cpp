@@ -1855,6 +1855,38 @@ void RendererVulkan::DrawScreens(Frame* frame, const Layout::FramebufferLayout& 
 
 #ifdef AZAHAR_WOPLAY_MODULE
     if (!dual_capture) DrawOverlay(true, layout);
+    const int fps = WoEffects::fps.load(std::memory_order_relaxed);
+    if (!dual_capture && !isSecondaryWindow && fps > 0 && layout.width >= 160 && layout.height >= 64) {
+        const int scale = layout.width >= 1100 ? 4 : 3;
+        scheduler.Record([fps, scale](vk::CommandBuffer cmd) {
+            // Compact 3x5 glyphs, batched into one clear for each colour.
+            constexpr unsigned glyphs[] = {0x7b6f,0x2492,0x73e7,0x73cf,0x5bc9,
+                                           0x79cf,0x79ef,0x7249,0x7bef,0x7bcf,
+                                           0x79a4,0x7be4,0x79cf};
+            const int value = std::min(fps,999);
+            const int symbols[] = {value/100,value/10%10,value%10,10,11,12};
+            std::array<vk::ClearRect,90> rects{};
+            size_t count=0;
+            auto add=[&](int x,int y,int w,int h){
+                rects[count++] = vk::ClearRect{.rect = vk::Rect2D{
+                    .offset={x,y},.extent={u32(w),u32(h)}},.baseArrayLayer=0,.layerCount=1};
+            };
+            auto fill=[&](std::array<float,4> color){
+                const vk::ClearAttachment attachment{
+                    .aspectMask=vk::ImageAspectFlagBits::eColor,.colorAttachment=0,
+                    .clearValue=vk::ClearValue{.color=vk::ClearColorValue{.float32=color}}};
+                cmd.clearAttachments(attachment,vk::ArrayProxy<const vk::ClearRect>(u32(count),rects.data()));
+                count=0;
+            };
+            add(12,12,29*scale,9*scale);
+            fill({.03f,.06f,.10f,1.f});
+            for(int i=value<10?2:value<100?1:0;i<6;++i){
+                for(int j=0;j<15;++j) if(glyphs[symbols[i]] & (1u<<(14-j)))
+                    add(12+(2+i*4+j%3+(i>=3))*scale,12+(2+j/3)*scale,scale,scale);
+            }
+            fill({.55f,1.f,.75f,1.f});
+        });
+    }
 #endif
     if (!dual_capture) DrawCursor(layout);
 

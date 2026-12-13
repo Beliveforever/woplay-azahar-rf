@@ -245,6 +245,11 @@ Result SaveDataArchive::CreateFile(const FileSys::Path& path, u64 size, u32 attr
     }
 
     FileUtil::IOFile file(full_path, "wb");
+#ifdef __SWITCH__
+    // The SD filesystem can reject seeking past EOF. Allocate before writing.
+    if (file.IsOpen() && file.Resize(size) && file.Flush() && file.Close()) return ResultSuccess;
+    if (file.IsOpen()) file.Clear();
+#endif
     // Creates a sparse file (or a normal file on filesystems without the concept of sparse files)
     // We do this by seeking to the right size, then writing a single null byte.
     if (file.IsOpen() && file.Seek(static_cast<s64>(size - 1), SEEK_SET) &&

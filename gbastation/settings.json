@@ -9,6 +9,21 @@
       ],
       "sections": [
         {
+          "title": "屏幕信息",
+          "options": [
+            {
+              "key": "display.showFps",
+              "label": "显示帧率",
+              "type": "enum",
+              "default": "0",
+              "choices": [
+                {"value": "1", "label": "开启"},
+                {"value": "0", "label": "关闭"}
+              ]
+            }
+          ]
+        },
+        {
           "title": "双屏布局",
           "options": [
             {

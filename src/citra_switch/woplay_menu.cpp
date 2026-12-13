@@ -9,6 +9,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <vector>
+#include <unordered_map>
 
 #define u128 HorizonU128
 #define Result HorizonResult
@@ -50,15 +51,20 @@ struct MenuCheats {
     u64 title_id;
     std::vector<std::string> names;
     std::vector<WoMenuItem> rows;
+    bool dirty = false;
+    std::unordered_map<std::string, size_t> local_index;
 
     void Prepare(WoPauseFrame& frame) {
         const auto cheats = system.CheatEngine().GetCheats();
+        local_index.clear();
         names.clear();
         names.reserve(cheats.size());
         rows.clear();
         rows.reserve(cheats.size());
         for (const auto& cheat : cheats) {
             names.push_back(cheat->GetName());
+            if (cheat->GetComments().starts_with("WoPlay local"))
+                local_index.try_emplace(names.back(), rows.size());
             rows.push_back({names.back().c_str(), cheat->IsEnabled(), static_cast<int>(rows.size()),
                             cheat->GetComments().starts_with("WoPlay local"), 0, 0});
         }
@@ -79,16 +85,16 @@ struct MenuCheats {
             auto& engine = menu.system.CheatEngine();
             const auto cheats = engine.GetCheats();
             auto cheat = std::make_shared<Cheats::GatewayCheat>(name, std::move(lines), "WoPlay local");
-            for (size_t i = 0; i < cheats.size(); ++i) {
-                if (cheats[i]->GetName() == name && cheats[i]->GetComments().starts_with("WoPlay local")) {
-                    cheat->SetEnabled(cheats[i]->IsEnabled());
-                    engine.UpdateCheat(i, std::move(cheat));
-                    engine.SaveCheatFile(menu.title_id);
-                    return 1;
-                }
+            const auto [entry, inserted] = menu.local_index.try_emplace(name, cheats.size());
+            if (inserted) {
+                engine.AddCheat(std::move(cheat));
+            } else {
+                const auto i = entry->second;
+                if (i >= cheats.size() || cheats[i]->GetName() != name) return 0;
+                cheat->SetEnabled(cheats[i]->IsEnabled());
+                engine.UpdateCheat(i, std::move(cheat));
             }
-            engine.AddCheat(std::move(cheat));
-            engine.SaveCheatFile(menu.title_id);
+            menu.dirty = true;
             return 1;
         };
     }
@@ -285,7 +291,14 @@ WoPlayMenuResult RunWoPlayMenu(Core::System& system, SettingsMenu& settings,
         frame.detailPage = 0;
         if (title_id) cheats.Prepare(frame);
         if (room_page) PrepareWoPlayRoom(frame);
-        if (!wo_vulkan_menu_frame(&frame)) {
+        const bool presented = wo_vulkan_menu_frame(&frame);
+        // Imports can add many codes in one frame. Write the complete list
+        // once, after all menu callbacks have returned to the emulation thread.
+        if (cheats.dirty) {
+            system.CheatEngine().SaveCheatFile(title_id);
+            cheats.dirty = false;
+        }
+        if (!presented) {
             LOG_ERROR(Frontend, "WoPlay pause menu graphics failed to initialize");
             result = WoPlayMenuResult::Unavailable;
             break;

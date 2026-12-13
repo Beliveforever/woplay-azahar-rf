@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include <vulkan/vulkan.h>
+#include <atomic>
 
 namespace WoEffects {
+inline std::atomic<int> fps{0};
 void Setup(VkPhysicalDevice gpu, VkDevice device, VkQueue queue, unsigned family);
 void Shutdown();
 bool Reload();

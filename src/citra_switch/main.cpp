@@ -41,6 +41,7 @@ namespace Core11::Cast { void stop(); }
 #include "citra_switch/woplay_controls.h"
 #include "common/thread_worker.h"
 #include "native_game.h"
+#include "woplay_effects.h"
 #include "woplay_layout.h"
 #include <fmt/format.h>
 #endif
@@ -580,7 +581,18 @@ int main(int argc, char* argv[]) {
                 LOG_CRITICAL(Frontend, "Failed to load '{}' (error {})", rom_path,
                              static_cast<int>(res));
 #ifdef AZAHAR_WOPLAY_MODULE
-                session_error = fmt::format("Azahar-RF could not load the game ({})", static_cast<int>(res));
+                using Status = Core::System::ResultStatus;
+                const char* reason = "无法加载游戏，请检查文件完整性和游戏区域";
+                switch (res) {
+                case Status::ErrorGetLoader:
+                case Status::ErrorLoader_ErrorInvalidFormat: reason = "无法识别游戏格式，请选择游戏本体"; break;
+                case Status::ErrorLoader_ErrorEncrypted: reason = "无法加载加密的游戏文件"; break;
+                case Status::ErrorLoader_ErrorPatches:
+                case Status::ErrorLoader_ErrorPatchesInvalidTitle: reason = "游戏补丁不匹配或无法加载"; break;
+                case Status::ErrorSystemFiles: reason = "3DS 系统文件缺失或无法读取"; break;
+                default: break;
+                }
+                session_error = fmt::format("Azahar-RF · {} ({})", reason, static_cast<int>(res));
 #endif
                 emu_done = true;
                 return;
@@ -595,7 +607,10 @@ int main(int argc, char* argv[]) {
             // Retail program IDs for Omega Ruby and Alpha Sapphire, including translated dumps.
             render_probe_enabled = program_id == 0x000400000011C400 ||
                                    program_id == 0x000400000011C500;
-            if (render_probe_enabled) {
+            // Fire Emblem if (JP Special Edition, CTR-P-BFZJ) uses a second
+            // depth-tested pass for units that have already moved. Scope the
+            // existing Switch depth workaround to this title, without debug keys.
+            if (render_probe_enabled || program_id == 0x000400000012DE00ULL) {
                 Vulkan::SwitchRenderProbe::mode.store(Mode::FragmentDepth,
                                                       std::memory_order_relaxed);
                 LOG_INFO(Frontend, "Vulkan: fragment depth enabled for title {:016X}", program_id);
@@ -604,6 +619,12 @@ int main(int argc, char* argv[]) {
 
         using Clock = std::chrono::steady_clock;
         auto last_report = Clock::now();
+#ifdef AZAHAR_WOPLAY_MODULE
+        auto sample_start = last_report;
+        auto last_frames = system.perf_stats->GetGameFrameCount();
+        auto show_fps = std::string_view(wo_option("display.showFps", "0")) == "1";
+        WoEffects::fps.store(0);
+#endif
         auto last_slice_end = last_report;
         auto last_hitch_report = last_report;
         while (!stop_requested.load(std::memory_order_relaxed)) {
@@ -624,6 +645,12 @@ int main(int argc, char* argv[]) {
                 menu_open.store(false, std::memory_order_release);
                 [[maybe_unused]] const auto paused_stats = system.GetAndResetPerfStats();
                 last_report = last_slice_end = last_hitch_report = Clock::now();
+#ifdef AZAHAR_WOPLAY_MODULE
+                show_fps = std::string_view(wo_option("display.showFps", "0")) == "1";
+                sample_start = last_report;
+                last_frames = system.perf_stats->GetGameFrameCount();
+                WoEffects::fps.store(0);
+#endif
                 continue;
             }
             const auto status = system.RunLoop();
@@ -639,6 +666,15 @@ int main(int argc, char* argv[]) {
                             system.frame_limiter.GetEmulationSpeed() * 100.0);
                 last_hitch_report = now;
             }
+#ifdef AZAHAR_WOPLAY_MODULE
+            if (show_fps && now - sample_start >= std::chrono::seconds(1)) {
+                const auto frames = system.perf_stats->GetGameFrameCount();
+                const double elapsed = std::chrono::duration<double>(now - sample_start).count();
+                WoEffects::fps.store(frames >= last_frames ? int((frames-last_frames)/elapsed+.5) : 0);
+                last_frames = frames;
+                sample_start = now;
+            }
+#endif
             if (now - last_report >= std::chrono::seconds(10)) {
                 const auto stats = system.GetAndResetPerfStats();
                 LOG_INFO(Frontend, "Perf: game_fps={:.1f} emu_speed={:.1f}% frame_ms={:.2f}",

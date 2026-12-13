@@ -1517,6 +1517,10 @@ bool IOFile::Sync() {
     do {
         ret = ::fsync(fd);
     } while (ret < 0 && errno == EINTR);
+#ifdef __SWITCH__
+    // Some newlib devoptab mounts implement fflush but no fsync operation.
+    if (ret < 0 && (errno == ENOSYS || errno == ENOTSUP)) return true;
+#endif
     if (ret < 0 && errno != EINVAL && errno != EROFS && errno != EBADF) {
         LOG_ERROR(Common_Filesystem, "fsync failed on {}: {}", filename, strerror(errno));
         m_good = false;

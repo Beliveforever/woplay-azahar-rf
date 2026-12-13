@@ -85,11 +85,15 @@ Result ArchiveSource_SDSaveData::Format(u64 program_id,
         return ArticArchive::RespResult(resp);
     } else {
         std::string concrete_mount_point = GetSaveDataPath(mount_point, program_id);
+        const std::string metadata_path = GetSaveDataMetadataPath(mount_point, program_id);
+#ifdef __SWITCH__
+        // Stage metadata before replacing the existing save directory. A failed
+        // first format must not leave a directory that Open treats as formatted.
+        if (!FileUtil::CreateFullPath(metadata_path)) return ResultInsufficientSpace;
+#else
         FileUtil::DeleteDirRecursively(concrete_mount_point);
         FileUtil::CreateFullPath(concrete_mount_point);
-
-        // Write the format metadata atomically
-        const std::string metadata_path = GetSaveDataMetadataPath(mount_point, program_id);
+#endif
         const bool use_tmp = FileUtil::CanAtomicRename();
         const std::string write_path =
             use_tmp ? (metadata_path + ".azahar_tmp") : metadata_path;
@@ -103,11 +107,42 @@ Result ArchiveSource_SDSaveData::Format(u64 program_id,
             LOG_ERROR(Service_FS, "Failed to write format metadata {}", metadata_path);
             return ResultInsufficientSpace;
         }
+#ifdef __SWITCH__
+        const auto archive = concrete_mount_point.substr(0, concrete_mount_point.size()-1);
+        const auto backup = archive + ".before-format";
+        const auto previous_meta = metadata_path + ".before-format";
+        const bool had_archive = FileUtil::Exists(archive);
+        const bool had_meta = FileUtil::Exists(metadata_path);
+        if (FileUtil::Exists(backup) || FileUtil::Exists(previous_meta)) {
+            FileUtil::Delete(write_path);
+            LOG_ERROR(Service_FS, "Interrupted format, preserving backup for {:016X}", program_id);
+            return ResultInsufficientSpace;
+        }
+        if (had_archive && !FileUtil::Rename(archive, backup)) {
+            FileUtil::Delete(write_path);
+            return ResultInsufficientSpace;
+        }
+        const bool moved_meta = had_meta && FileUtil::Rename(metadata_path, previous_meta);
+        if ((had_meta && !moved_meta) || !FileUtil::CreateFullPath(concrete_mount_point) ||
+            !FileUtil::Rename(write_path, metadata_path)) {
+            if (FileUtil::Exists(archive)) FileUtil::DeleteDir(archive);
+            if (had_archive) FileUtil::Rename(backup, archive);
+            if (moved_meta) FileUtil::Rename(previous_meta, metadata_path);
+            FileUtil::Delete(write_path);
+            LOG_ERROR(Service_FS, "Failed to commit format for {:016X}", program_id);
+            return ResultInsufficientSpace;
+        }
+        if (had_archive) FileUtil::DeleteDirRecursively(backup + "/");
+        if (had_meta) FileUtil::Delete(previous_meta);
+#else
+        FileUtil::DeleteDirRecursively(concrete_mount_point);
+        FileUtil::CreateFullPath(concrete_mount_point);
         if (use_tmp && !FileUtil::Rename(write_path, metadata_path)) {
             FileUtil::Delete(write_path);
             LOG_ERROR(Service_FS, "Failed to commit format metadata {}", metadata_path);
             return ResultInsufficientSpace;
         }
+#endif
         FileUtil::SyncDirectory(std::string(FileUtil::GetParentPath(metadata_path)));
         return ResultSuccess;
     }
