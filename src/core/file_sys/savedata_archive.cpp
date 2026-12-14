@@ -2,6 +2,7 @@
 // Licensed under GPLv2 or any later version
 // Refer to the misc/licenses/gplv2.txt file included.
 
+#include "common/switch_hunter.h"
 #include "common/archives.h"
 #include "common/file_util.h"
 #include "core/file_sys/disk_archive.h"
@@ -58,6 +59,10 @@ ResultVal<std::unique_ptr<FileBackend>> SaveDataArchive::OpenFile(const Path& pa
     }
 
     const auto full_path = path_parser.BuildHostPath(mount_point);
+#ifdef __SWITCH__
+    if (mode.write_flag && Common::Hunter::SavePath(full_path))
+        LOG_INFO(Frontend, "MH save open (write) frame={}", Common::Hunter::frames.load());
+#endif
 
     switch (path_parser.GetHostStatus(mount_point)) {
     case PathParser::InvalidMountPoint:
@@ -213,6 +218,10 @@ Result SaveDataArchive::CreateFile(const FileSys::Path& path, u64 size, u32 attr
     }
 
     const auto full_path = path_parser.BuildHostPath(mount_point);
+#ifdef __SWITCH__
+    if (Common::Hunter::SavePath(full_path))
+        LOG_INFO(Frontend, "MH save create size={} frame={}", size, Common::Hunter::frames.load());
+#endif
 
     switch (path_parser.GetHostStatus(mount_point)) {
     case PathParser::InvalidMountPoint:

@@ -1,5 +1,5 @@
 enable_language(ASM)
-set(AZAHAR_SWITCH_VERSION "1.1.4")
+set(AZAHAR_SWITCH_VERSION "1.1.6")
 option(AZAHAR_WOPLAY_MODULE "Build the WoPlay Switch session host" OFF)
 
 add_executable(citra_switch

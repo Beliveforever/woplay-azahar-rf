@@ -113,6 +113,12 @@ void SoftwareKeyboard::Update() {
 
     using namespace Frontend;
     const KeyboardData& data = frontend_applet->ReceiveData();
+    if (data.interrupted) {
+        config.return_code = SoftwareKeyboardResult::HomePressed;
+        config.text_offset = config.text_length = 0;
+        Finalize();
+        return;
+    }
     std::u16string text = Common::UTF8ToUTF16(data.text);
     // Include a null terminator
     std::memcpy(text_memory->GetPointer(), text.c_str(), (text.length() + 1) * sizeof(char16_t));

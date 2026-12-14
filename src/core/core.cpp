@@ -11,6 +11,7 @@
 #include <utility>
 #include <boost/serialization/array.hpp>
 #include <fmt/format.h>
+#include "common/switch_hunter.h"
 #include "audio_core/dsp_interface.h"
 #include "audio_core/hle/hle.h"
 #include "audio_core/lle/lle.h"
@@ -998,6 +999,30 @@ System::ResultStatus System::Init(Frontend::EmuWindow& emu_window,
         gpu->RebindTiming();
     } else {
         custom_tex_manager = std::make_unique<VideoCore::CustomTexManager>(*this);
+#ifdef __SWITCH__
+        // MH3G / MH4G (JP): keep presentation and shader compilation ordered
+        // across scene changes. Both flags are latched during Vulkan creation.
+        // Never save this compatibility choice in the player's settings.
+        Common::Hunter::Begin(loading_title_id);
+        const bool hunter = Common::Hunter::Active();
+        auto& video = Settings::values;
+        const bool async_present = video.async_presentation.GetValue();
+        const bool async_shaders = video.async_shader_compilation.GetValue();
+        SCOPE_EXIT({
+            if (hunter) {
+                video.async_presentation = async_present;
+                video.async_shader_compilation = async_shaders;
+            }
+        });
+        if (hunter) {
+            video.async_presentation = false;
+            video.async_shader_compilation = false;
+            LOG_INFO(Frontend, "MH {:016X} configured scale={}/{}, async present={}, async shaders={}, "
+                     "wait for submitted GPU work before frame retirement", loading_title_id,
+                     video.resolution_factor.GetValue(), video.bottom_resolution_factor.GetValue(),
+                     video.async_presentation.GetValue(), video.async_shader_compilation.GetValue());
+        }
+#endif
         gpu = std::make_unique<VideoCore::GPU>(*this, emu_window, secondary_window);
     }
     if (gsp) {
@@ -1151,6 +1176,9 @@ void System::Shutdown(bool is_deserializing) {
         static_cast<AudioCore::DspHle*>(dsp_core.get())->PrepareForStateLoad();
     } else {
         gpu.reset();
+#ifdef __SWITCH__
+        Common::Hunter::active = false;
+#endif
         custom_tex_manager.reset();
     }
     if (!is_deserializing) {

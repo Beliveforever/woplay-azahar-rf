@@ -6,6 +6,7 @@
 #include <iterator>
 #include <limits>
 #include <memory>
+#include "common/switch_hunter.h"
 #include "common/archives.h"
 #include "common/common_types.h"
 #include "common/file_util.h"
@@ -53,6 +54,16 @@ ResultVal<std::size_t> DiskFile::Write(const u64 offset, const std::size_t lengt
         LOG_ERROR(Service_FS, "Flush failed writing {}", file->Filename());
         return ResultInsufficientSpace;
     }
+#ifdef __SWITCH__
+    if (Common::Hunter::Active() && Common::Hunter::SavePath(file->Filename())) {
+        const auto n = ++Common::Hunter::writes;
+        Common::Hunter::bytes += written;
+        if (flush || n <= 8 || n % 64 == 0) {
+            LOG_INFO(Frontend, "MH save write #{} offset={} bytes={} flush={} frame={}",
+                     n, offset, written, flush, Common::Hunter::frames.load());
+        }
+    }
+#endif
     return written;
 }
 
@@ -69,7 +80,15 @@ bool DiskFile::SetSize(const u64 size) const {
 }
 
 bool DiskFile::Close() {
+#ifdef __SWITCH__
+    const bool trace = Common::Hunter::Active() && mode.write_flag &&
+                       Common::Hunter::SavePath(file->Filename());
+    const bool closed = file->Close();
+    if (trace) LOG_INFO(Frontend, "MH save close={} frame={}", closed, Common::Hunter::frames.load());
+    return closed;
+#else
     return file->Close();
+#endif
 }
 
 DiskDirectory::DiskDirectory(const std::string& path) {

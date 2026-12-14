@@ -4,6 +4,9 @@
 #include <limits>
 #include <mutex>
 #include "common/hitch_tracker.h"
+#ifdef __SWITCH__
+#include "common/horizon_meminfo.h"
+#endif
 #include "common/trace_markers.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_master_semaphore.h"
@@ -103,6 +106,11 @@ void MasterSemaphoreTimeline::SubmitWork(vk::CommandBuffer cmdbuf, vk::Semaphore
     try {
         instance.GetGraphicsQueue().submit(submit_info);
     } catch (vk::DeviceLostError& err) {
+#ifdef __SWITCH__
+        LOG_ERROR(Render_Vulkan, "Device lost: submit {}, last known GPU tick {}, wait {}, signal {}, "
+                  "memory {}/{} MiB", signal_value, KnownGpuTick(), bool(wait), bool(signal),
+                  Common::GetHorizonMemoryUsed() >> 20, Common::GetHorizonMemoryTotal() >> 20);
+#endif
         UNREACHABLE_MSG("Device lost during submit: {}", err.what());
     }
 }
@@ -162,6 +170,11 @@ void MasterSemaphoreFence::SubmitWork(vk::CommandBuffer cmdbuf, vk::Semaphore wa
     try {
         instance.GetGraphicsQueue().submit(submit_info, fence);
     } catch (vk::DeviceLostError& err) {
+#ifdef __SWITCH__
+        LOG_ERROR(Render_Vulkan, "Device lost: submit {}, last known GPU tick {}, wait {}, signal {}, "
+                  "memory {}/{} MiB", signal_value, KnownGpuTick(), bool(wait), bool(signal),
+                  Common::GetHorizonMemoryUsed() >> 20, Common::GetHorizonMemoryTotal() >> 20);
+#endif
         UNREACHABLE_MSG("Device lost during submit: {}", err.what());
     }
 

@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include "common/switch_hunter.h"
 #include "common/assert.h"
 #include "common/diagnostics.h"
 #include "common/hash.h"
@@ -418,21 +419,15 @@ void RendererVulkan::PrepareRendertarget() {
     for (u32 i = 0; i < 3; i++) {
         const u32 fb_id = i == 2 ? 1 : 0;
         const auto& framebuffer = framebuffer_config[fb_id];
-        auto& texture = screen_infos[i].texture;
-
         const auto color_fill = fb_id == 0 ? regs_lcd.color_fill_top : regs_lcd.color_fill_bottom;
         if (color_fill.is_enabled) {
-            screen_infos[i].image_view = texture.image_view;
-            screen_infos[i].image = vk::Image{};
-            FillScreen(color_fill.AsVector(), texture);
+            FillScreen(color_fill.AsVector(), screen_infos[i]);
             continue;
         }
-
-        if (texture.width != framebuffer.width || texture.height != framebuffer.height ||
-            texture.format != framebuffer.color_format) {
-            ConfigureFramebufferTexture(texture, framebuffer);
+        if (!framebuffer.width || !framebuffer.height || !framebuffer.stride) {
+            FillScreen({0, 0, 0}, screen_infos[i]);
+            continue;
         }
-
         LoadFBToScreenInfo(framebuffer, screen_infos[i], i == 1);
     }
 }
@@ -857,6 +852,11 @@ void RendererVulkan::LoadFBToScreenInfo(const Pica::FramebufferConfig& framebuff
             ? (right_eye ? framebuffer.address_right1 : framebuffer.address_left1)
             : (right_eye ? framebuffer.address_right2 : framebuffer.address_left2);
 
+    if (!framebuffer_addr) {
+        FillScreen({0, 0, 0}, screen_info);
+        return;
+    }
+
     LOG_TRACE(Render_Vulkan, "0x{:08x} bytes from 0x{:08x}({}x{}), fmt {:x}",
               framebuffer.stride * framebuffer.height, framebuffer_addr, framebuffer.width.Value(),
               framebuffer.height.Value(), framebuffer.format);
@@ -869,14 +869,7 @@ void RendererVulkan::LoadFBToScreenInfo(const Pica::FramebufferConfig& framebuff
 
     if (!rasterizer.AccelerateDisplay(framebuffer, framebuffer_addr, static_cast<u32>(pixel_stride),
                                       screen_info)) {
-        // Reset the screen info's display texture to its own permanent texture
-        screen_info.image_view = screen_info.texture.image_view;
-        screen_info.image = vk::Image{};
-        screen_info.texcoords = {0.f, 0.f, 1.f, 1.f};
-        screen_info.image_width = screen_info.texture.width;
-        screen_info.image_height = screen_info.texture.height;
-
-        ASSERT(false);
+        FillScreen({0, 0, 0}, screen_info);
     }
 }
 
@@ -1222,27 +1215,19 @@ void RendererVulkan::BuildPipelines() {
     }
 }
 
-void RendererVulkan::ConfigureFramebufferTexture(TextureInfo& texture,
-                                                 const Pica::FramebufferConfig& framebuffer) {
-    vk::Device device = instance.GetDevice();
-    if (texture.image_view) {
-        device.destroyImageView(texture.image_view);
-    }
-    if (texture.image) {
-        vmaDestroyImage(instance.GetAllocator(), texture.image, texture.allocation);
-    }
-
-    const VideoCore::PixelFormat pixel_format =
-        VideoCore::PixelFormatFromGPUPixelFormat(framebuffer.color_format);
-    const vk::Format format = instance.GetTraits(pixel_format).native;
+// LCD solid fill may precede the first framebuffer transfer. Use a separate
+// persistent texel per screen, independent of guest dimensions and format.
+void RendererVulkan::CreateFillTexture(TextureInfo& texture) {
+    const vk::Device device = instance.GetDevice();
+    constexpr auto format = vk::Format::eR8G8B8A8Unorm;
     const vk::ImageCreateInfo image_info = {
         .imageType = vk::ImageType::e2D,
         .format = format,
-        .extent = {framebuffer.width, framebuffer.height, 1},
+        .extent = {1, 1, 1},
         .mipLevels = 1,
         .arrayLayers = 1,
         .samples = vk::SampleCountFlagBits::e1,
-        .usage = vk::ImageUsageFlagBits::eSampled,
+        .usage = vk::ImageUsageFlagBits::eSampled | vk::ImageUsageFlagBits::eTransferDst,
     };
 
     const VmaAllocationCreateInfo alloc_info = {
@@ -1278,17 +1263,18 @@ void RendererVulkan::ConfigureFramebufferTexture(TextureInfo& texture,
         },
     };
     texture.image_view = device.createImageView(view_info);
-
-    texture.width = framebuffer.width;
-    texture.height = framebuffer.height;
-    texture.format = framebuffer.color_format;
 }
 
-void RendererVulkan::FillScreen(Common::Vec3<u8> color, const TextureInfo& texture) {
-    // When loading some 3GX extensions, FillScreen may be called before texture image is available
+void RendererVulkan::FillScreen(Common::Vec3<u8> color, ScreenInfo& screen) {
+    auto& texture = screen.texture;
     if (!texture.image) {
-        return;
+        CreateFillTexture(texture);
     }
+    screen.image_view = texture.image_view;
+    screen.image = vk::Image{};
+    screen.texcoords = {0.f, 0.f, 1.f, 1.f};
+    screen.image_width = screen.image_height = 1;
+    screen.upright = false;
 
     const vk::ClearColorValue clear_color = {
         .float32 =
@@ -1311,9 +1297,9 @@ void RendererVulkan::FillScreen(Common::Vec3<u8> color, const TextureInfo& textu
         };
 
         const vk::ImageMemoryBarrier pre_barrier = {
-            .srcAccessMask = vk::AccessFlagBits::eShaderRead | vk::AccessFlagBits::eTransferRead,
+            .srcAccessMask = {},
             .dstAccessMask = vk::AccessFlagBits::eTransferWrite,
-            .oldLayout = vk::ImageLayout::eGeneral,
+            .oldLayout = vk::ImageLayout::eUndefined,
             .newLayout = vk::ImageLayout::eTransferDstOptimal,
             .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
             .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
@@ -1332,15 +1318,15 @@ void RendererVulkan::FillScreen(Common::Vec3<u8> color, const TextureInfo& textu
             .subresourceRange = range,
         };
 
-        cmdbuf.pipelineBarrier(vk::PipelineStageFlagBits::eFragmentShader,
+        cmdbuf.pipelineBarrier(vk::PipelineStageFlagBits::eFragmentShader | vk::PipelineStageFlagBits::eTransfer,
                                vk::PipelineStageFlagBits::eTransfer,
-                               vk::DependencyFlagBits::eByRegion, {}, {}, pre_barrier);
+                               {}, {}, {}, pre_barrier);
 
         cmdbuf.clearColorImage(image, vk::ImageLayout::eTransferDstOptimal, clear_color, range);
 
         cmdbuf.pipelineBarrier(vk::PipelineStageFlagBits::eTransfer,
                                vk::PipelineStageFlagBits::eFragmentShader,
-                               vk::DependencyFlagBits::eByRegion, {}, {}, post_barrier);
+                               {}, {}, {}, post_barrier);
     });
 }
 
@@ -2267,6 +2253,28 @@ void RendererVulkan::Compose() {
     // the refreshes of that display
     system.frame_limiter.SetPacingScale(main_present_window.SpeedScale());
 
+#ifdef __SWITCH__
+    if (Common::Hunter::Active()) {
+        // WaitWorker alone only waits for the submission thread. Wait on the
+        // submitted tick before aging/recycling frame resources. Do not wait
+        // on CurrentTick itself: it belongs to an unsubmitted command buffer.
+        const auto tick = scheduler.CurrentTick() - 1;
+        Common::Hunter::submitted.store(tick, std::memory_order_relaxed);
+        if (tick != 0) {
+            try {
+                scheduler.Wait(tick);
+            } catch (const vk::DeviceLostError&) {
+                LOG_ERROR(Render_Vulkan, "MH device lost waiting for tick {}, completed {}, frame {}",
+                          tick, scheduler.GetMasterSemaphore()->KnownGpuTick(),
+                          Common::Hunter::frames.load());
+                throw;
+            }
+        }
+        Common::Hunter::completed.store(scheduler.GetMasterSemaphore()->KnownGpuTick(),
+                                       std::memory_order_relaxed);
+        ++Common::Hunter::frames;
+    }
+#endif
     system.perf_stats->EndSwap();
     rasterizer.TickFrame();
     ReportGpuTime();

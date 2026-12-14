@@ -30,6 +30,8 @@ namespace Core11::Cast { void stop(); }
 #undef R_SUCCEEDED
 #undef MAKERESULT
 
+#include "common/switch_hunter.h"
+#include "core/cheats/switch_files.h"
 #include "citra_switch/emu_window.h"
 #include "citra_switch/file_picker.h"
 #include "citra_switch/horizon_heap.h"
@@ -66,6 +68,7 @@ namespace Core11::Cast { void stop(); }
 #include "video_core/gpu.h"
 #include "video_core/renderer_base.h"
 #include "video_core/renderer_vulkan/vk_switch_render_probe.h"
+#include "citra_switch/game_keyboard.h"
 
 extern "C" {
 u32 __nx_applet_type = AppletType_Application;
@@ -445,6 +448,17 @@ int main(int argc, char* argv[]) {
 #ifdef AZAHAR_WOPLAY_MODULE
     const std::string user_dir = std::string(wo_system_dir()) + "/";
     FileUtil::SetUserPath(user_dir);
+    auto& cheat_dirs = Cheats::SwitchFiles::extra_dirs;
+    cheat_dirs.clear();
+    if (const char* dir = wo_cheat_dir(); dir && *dir) {
+        cheat_dirs.emplace_back(dir);
+        cheat_dirs.push_back(cheat_dirs.front().parent_path());
+    }
+    for (const auto* dir : {"sdmc:/WoPlay/cheats/3ds", "sdmc:/WoPlay/cheats",
+                            "sdmc:/WoPlay/library/cheats/3ds"}) {
+        if (std::find(cheat_dirs.begin(), cheat_dirs.end(), dir) == cheat_dirs.end())
+            cheat_dirs.emplace_back(dir);
+    }
     using Path = FileUtil::UserPath;
     if (FileUtil::GetUserPath(Path::UserDir) != user_dir ||
         FileUtil::GetUserPath(Path::NANDDir) != user_dir + "nand/" ||
@@ -573,7 +587,8 @@ int main(int argc, char* argv[]) {
 
         auto& system = Core::System::GetInstance();
         Frontend::RegisterDefaultApplets(system);
-        LOG_INFO(Frontend, "Registered default 3DS applets (including Mii selector)");
+        system.RegisterSoftwareKeyboard(std::make_shared<SwitchFrontend::GameKeyboard>());
+        LOG_INFO(Frontend, "Registered Switch software keyboard and default 3DS applets");
         {
             const Common::Horizon::CpuBoostScope boost;
             const auto res = system.Load(*emu_window, rom_path);
@@ -713,13 +728,41 @@ int main(int argc, char* argv[]) {
     u64 prev_held = 0;
     u64 release_menu_buttons = 0;
     bool menu_was_open = false;
+    bool keyboard_was_open = false;
     std::uint64_t previous_buttons = 0;
+    auto next_gpu_report = std::chrono::steady_clock::now();
+    std::uint64_t last_frame = 0;
     while (appletMainLoop() && !emu_done.load(std::memory_order_acquire) &&
            !stop_requested.load(std::memory_order_acquire)) {
+        if (Common::Hunter::Active() && load_ok && !menu_open &&
+            !SwitchFrontend::GameKeyboard::active.load(std::memory_order_relaxed) &&
+            std::chrono::steady_clock::now() >= next_gpu_report) {
+            // No Vulkan calls from the input thread, including during a GPU stall.
+            const auto frame = Common::Hunter::frames.load();
+            LOG_INFO(Frontend, "MH frame={} delta={} GPU tick={}/{} memory={}/{} MiB "
+                     "save writes={} bytes={}", frame, frame >= last_frame ? frame - last_frame : 0,
+                     Common::Hunter::completed.load(), Common::Hunter::submitted.load(),
+                     Common::GetHorizonMemoryUsed() >> 20, Common::GetHorizonMemoryTotal() >> 20,
+                     Common::Hunter::writes.load(), Common::Hunter::bytes.load());
+            last_frame = frame;
+            next_gpu_report = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        }
         padUpdate(&pad);
         const u64 held = padGetButtons(&pad);
         const u64 pressed = held & ~prev_held;
         prev_held = held;
+
+        if (SwitchFrontend::GameKeyboard::active.load(std::memory_order_acquire)) {
+            if (!keyboard_was_open) SwitchFrontend::UpdateInput({});
+            keyboard_was_open = true;
+            previous_buttons = 0;
+            svcSleepThread(4'000'000);
+            continue;
+        }
+        if (keyboard_was_open) {
+            release_menu_buttons |= held;
+            keyboard_was_open = false;
+        }
 
 #ifdef AZAHAR_WOPLAY_MODULE
         if (menu_was_open && !menu_open.load(std::memory_order_acquire)) {

@@ -69,6 +69,7 @@ struct KeyboardConfig {
 struct KeyboardData {
     std::string text;
     u8 button{};
+    bool interrupted{};
 };
 
 enum class ValidationError {

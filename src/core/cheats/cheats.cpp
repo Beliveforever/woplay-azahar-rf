@@ -4,6 +4,10 @@
 
 #include <fstream>
 #include <functional>
+#ifdef __SWITCH__
+#include <set>
+#include "core/cheats/switch_files.h"
+#endif
 #include <fmt/format.h>
 #include "common/file_util.h"
 #include "core/cheats/cheats.h"
@@ -96,6 +100,37 @@ void CheatEngine::LoadCheatFile(u64 title_id) {
     }
 
     auto gateway_cheats = GatewayCheat::LoadFile(filepath);
+#ifdef __SWITCH__
+    // Saved toggles and local edits in the core's own file take precedence.
+    // Imported files are read-only and never become a SaveCheatFile target.
+    if (title_id && !SwitchFiles::extra_dirs.empty()) {
+        std::set<std::pair<std::string, std::string>> seen;
+        for (const auto& cheat : gateway_cheats)
+            seen.emplace(cheat->GetName(), cheat->GetCode());
+        const auto load = [&](const std::string& candidate) {
+            if (candidate == filepath) return;
+            auto imported = GatewayCheat::LoadFile(candidate);
+            for (auto& cheat : imported) {
+                if (seen.emplace(cheat->GetName(), cheat->GetCode()).second)
+                    gateway_cheats.push_back(std::move(cheat));
+            }
+        };
+        try {
+            if (!FileUtil::Exists(filepath)) {
+                for (const auto& path : SwitchFiles::Find(cheat_dir, title_id)) load(path);
+            }
+            for (const auto& dir : SwitchFiles::extra_dirs) {
+                for (const auto& path : SwitchFiles::Find(dir, title_id)) load(path);
+            }
+        } catch (const std::exception& e) {
+            LOG_WARNING(Frontend, "Skipping unreadable cheat source for {:016X}: {}", title_id, e.what());
+        }
+        const auto enabled = std::count_if(gateway_cheats.begin(), gateway_cheats.end(),
+                                         [](const auto& cheat) { return cheat->IsEnabled(); });
+        LOG_INFO(Frontend, "TID {:016X}: {} cheats loaded, {} enabled", title_id,
+                 gateway_cheats.size(), enabled);
+    }
+#endif
     {
         std::unique_lock lock{cheats_list_mutex};
         loaded_title_id = title_id;

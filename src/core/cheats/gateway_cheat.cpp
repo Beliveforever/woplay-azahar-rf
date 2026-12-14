@@ -506,7 +506,11 @@ std::vector<std::shared_ptr<CheatBase>> GatewayCheat::LoadFile(const std::string
 
     while (!file.eof()) {
         std::string line;
-        std::getline(file, line);
+        if (!std::getline(file, line)) break;
+#ifdef __SWITCH__
+        if (line.starts_with("\xEF\xBB\xBF")) line.erase(0, 3);
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+#endif
         line.erase(std::remove(line.begin(), line.end(), '\0'), line.end());
         line = Common::StripSpaces(line); // remove spaces at front and end
         if (line.length() >= 2 && line.front() == '[') {

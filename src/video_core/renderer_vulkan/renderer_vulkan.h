@@ -46,9 +46,6 @@ class GPU;
 namespace Vulkan {
 
 struct TextureInfo {
-    u32 width;
-    u32 height;
-    Pica::PixelFormat format;
     vk::Image image;
     vk::ImageView image_view;
     VmaAllocation allocation;
@@ -153,8 +150,7 @@ private:
     /// make it.
     vk::Pipeline BuildPresentPipeline(vk::ShaderModule fragment_shader, bool blends,
                                       bool source_alpha = false) const;
-    void ConfigureFramebufferTexture(TextureInfo& texture,
-                                     const Pica::FramebufferConfig& framebuffer);
+    void CreateFillTexture(TextureInfo& texture);
     void ConfigureRenderPipeline();
     /// Tells the rasterizer which shape the top screen is shown in, for the game's picture to be
     /// drawn for it (Pica::PicaCore::WideScales)
@@ -221,7 +217,7 @@ private:
 
     void LoadFBToScreenInfo(const Pica::FramebufferConfig& framebuffer, ScreenInfo& screen_info,
                             bool right_eye);
-    void FillScreen(Common::Vec3<u8> color, const TextureInfo& texture);
+    void FillScreen(Common::Vec3<u8> color, ScreenInfo& screen);
 
 private:
     Memory::MemorySystem& memory;

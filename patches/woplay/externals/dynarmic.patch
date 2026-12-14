@@ -258,3 +258,39 @@ index 0000000000000000000000000000000000000000..17168e0306ff979f10e34c5ab2898692
 +}
 +
 +}  // namespace Dynarmic::Backend
+diff --git a/src/dynarmic/common/spin_lock_arm64.cpp b/src/dynarmic/common/spin_lock_arm64.cpp
+index ccf807e2..400269de 100644
+--- a/src/dynarmic/common/spin_lock_arm64.cpp
++++ b/src/dynarmic/common/spin_lock_arm64.cpp
+@@ -35,6 +35,21 @@ void EmitSpinLockUnlock(oaknut::CodeGenerator& code, oaknut::XReg ptr) {
+     code.STLR(WZR, ptr);
+ }
+-
++
++#ifdef __SWITCH__
++// The host lock must work before the frontend probes JIT availability.
++// Keep the same 0/1 word and acquire/release ordering as the generated code.
++void SpinLock::Lock() {
++    while (__atomic_exchange_n(&storage, 1, __ATOMIC_ACQUIRE)) {
++        while (__atomic_load_n(&storage, __ATOMIC_RELAXED)) {
++            __asm__ volatile("yield");
++        }
++    }
++}
++
++void SpinLock::Unlock() {
++    __atomic_store_n(&storage, 0, __ATOMIC_RELEASE);
++}
++#else
+ namespace {
+-
++
+ struct SpinLockImpl {
+@@ -83,4 +98,6 @@ void SpinLock::Unlock() {
+     impl.unlock(&storage);
+ }
+-
++
++#endif
++
+ }  // namespace Dynarmic
