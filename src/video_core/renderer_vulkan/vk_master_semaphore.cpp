@@ -33,7 +33,13 @@ void MasterSemaphoreTimeline::Refresh() {
     u64 counter{};
     do {
         this_tick = gpu_tick.load(std::memory_order_acquire);
-        counter = instance.GetDevice().getSemaphoreCounterValueKHR(*semaphore);
+        try {
+            counter = instance.GetDevice().getSemaphoreCounterValueKHR(*semaphore);
+        } catch (const vk::DeviceLostError&) {
+            LOG_ERROR(Render_Vulkan, "Device lost querying timeline, completed {}, next {}",
+                      this_tick, CurrentTick());
+            throw;
+        }
         if (counter < this_tick) {
             return;
         }
@@ -62,8 +68,13 @@ void MasterSemaphoreTimeline::Wait(u64 tick) {
         .pValues = &tick,
     };
 
-    while (instance.GetDevice().waitSemaphoresKHR(&wait_info, WAIT_TIMEOUT) !=
-           vk::Result::eSuccess) {
+    try {
+        while (instance.GetDevice().waitSemaphoresKHR(&wait_info, WAIT_TIMEOUT) !=
+               vk::Result::eSuccess) {
+        }
+    } catch (const vk::DeviceLostError&) {
+        LOG_ERROR(Render_Vulkan, "Device lost waiting on {}, completed {}", tick, KnownGpuTick());
+        throw;
     }
     Refresh();
 }
@@ -108,8 +119,9 @@ void MasterSemaphoreTimeline::SubmitWork(vk::CommandBuffer cmdbuf, vk::Semaphore
     } catch (vk::DeviceLostError& err) {
 #ifdef __SWITCH__
         LOG_ERROR(Render_Vulkan, "Device lost: submit {}, last known GPU tick {}, wait {}, signal {}, "
-                  "memory {}/{} MiB", signal_value, KnownGpuTick(), bool(wait), bool(signal),
-                  Common::GetHorizonMemoryUsed() >> 20, Common::GetHorizonMemoryTotal() >> 20);
+                  "memory {}/{} MiB heap {} MiB", signal_value, KnownGpuTick(), bool(wait), bool(signal),
+                  Common::GetHorizonMemoryUsed() >> 20, Common::GetHorizonMemoryTotal() >> 20,
+                  Common::GetHorizonHeapInUse() >> 20);
 #endif
         UNREACHABLE_MSG("Device lost during submit: {}", err.what());
     }
@@ -172,8 +184,9 @@ void MasterSemaphoreFence::SubmitWork(vk::CommandBuffer cmdbuf, vk::Semaphore wa
     } catch (vk::DeviceLostError& err) {
 #ifdef __SWITCH__
         LOG_ERROR(Render_Vulkan, "Device lost: submit {}, last known GPU tick {}, wait {}, signal {}, "
-                  "memory {}/{} MiB", signal_value, KnownGpuTick(), bool(wait), bool(signal),
-                  Common::GetHorizonMemoryUsed() >> 20, Common::GetHorizonMemoryTotal() >> 20);
+                  "memory {}/{} MiB heap {} MiB", signal_value, KnownGpuTick(), bool(wait), bool(signal),
+                  Common::GetHorizonMemoryUsed() >> 20, Common::GetHorizonMemoryTotal() >> 20,
+                  Common::GetHorizonHeapInUse() >> 20);
 #endif
         UNREACHABLE_MSG("Device lost during submit: {}", err.what());
     }

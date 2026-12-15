@@ -17,7 +17,7 @@ class System;
 
 namespace SwitchFrontend {
 
-inline constexpr std::string_view NormalLogFilter = "*:Error Frontend:Info";
+inline constexpr std::string_view NormalLogFilter = "*:Error Frontend:Info Render.Vulkan:Warning";
 inline constexpr std::string_view DetailedLogFilter = "*:Info";
 
 // L + R + Plus opens or closes settings if the controller has no stick button.

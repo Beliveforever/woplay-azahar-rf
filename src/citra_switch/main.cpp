@@ -30,7 +30,7 @@ namespace Core11::Cast { void stop(); }
 #undef R_SUCCEEDED
 #undef MAKERESULT
 
-#include "common/switch_hunter.h"
+#include "common/switch_diagnostics.h"
 #include "core/cheats/switch_files.h"
 #include "citra_switch/emu_window.h"
 #include "citra_switch/file_picker.h"
@@ -648,7 +648,10 @@ int main(int argc, char* argv[]) {
 #ifdef AZAHAR_WOPLAY_MODULE
                 wo_game_frame(0);
                 const auto menu_result = SwitchFrontend::RunWoPlayMenu(system, settings_menu, stop_requested);
-                if (menu_result == SwitchFrontend::WoPlayMenuResult::Exit) {
+                if (menu_result == SwitchFrontend::WoPlayMenuResult::RestoreFailed) {
+                    session_error = "即时读档中断，已停止模拟以保护进度。请重新启动游戏或选择其他存档。";
+                    break;
+                } else if (menu_result == SwitchFrontend::WoPlayMenuResult::Exit) {
                     stop_requested = true;
                 } else if (menu_result == SwitchFrontend::WoPlayMenuResult::Unavailable) {
                     settings_menu.Run(system, stop_requested);
@@ -734,16 +737,18 @@ int main(int argc, char* argv[]) {
     std::uint64_t last_frame = 0;
     while (appletMainLoop() && !emu_done.load(std::memory_order_acquire) &&
            !stop_requested.load(std::memory_order_acquire)) {
-        if (Common::Hunter::Active() && load_ok && !menu_open &&
+        if (Common::SwitchDiagnostics::Active() && load_ok && !menu_open &&
             !SwitchFrontend::GameKeyboard::active.load(std::memory_order_relaxed) &&
             std::chrono::steady_clock::now() >= next_gpu_report) {
             // No Vulkan calls from the input thread, including during a GPU stall.
-            const auto frame = Common::Hunter::frames.load();
-            LOG_INFO(Frontend, "MH frame={} delta={} GPU tick={}/{} memory={}/{} MiB "
-                     "save writes={} bytes={}", frame, frame >= last_frame ? frame - last_frame : 0,
-                     Common::Hunter::completed.load(), Common::Hunter::submitted.load(),
+            const auto frame = Common::SwitchDiagnostics::frames.load();
+            LOG_INFO(Frontend, "RF frame={} delta={} GPU tick={}/{} memory={}/{} MiB heap={} MiB "
+                     "textures pending={} freed={} save writes={} bytes={}", frame, frame >= last_frame ? frame - last_frame : 0,
+                     Common::SwitchDiagnostics::completed.load(), Common::SwitchDiagnostics::submitted.load(),
                      Common::GetHorizonMemoryUsed() >> 20, Common::GetHorizonMemoryTotal() >> 20,
-                     Common::Hunter::writes.load(), Common::Hunter::bytes.load());
+                     Common::GetHorizonHeapInUse() >> 20, Common::SwitchDiagnostics::retired.load(),
+                     Common::SwitchDiagnostics::released.load(), Common::SwitchDiagnostics::writes.load(),
+                     Common::SwitchDiagnostics::bytes.load());
             last_frame = frame;
             next_gpu_report = std::chrono::steady_clock::now() + std::chrono::seconds(5);
         }

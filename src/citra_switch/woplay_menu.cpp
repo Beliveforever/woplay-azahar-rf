@@ -26,6 +26,7 @@
 #include "citra_switch/woplay_controls.h"
 #include "citra_switch/woplay_lan.h"
 #include "common/logging/log.h"
+#include "common/switch_state_stream.h"
 #include "core/cheats/cheats.h"
 #include "core/cheats/gateway_cheat.h"
 #include "core/core.h"
@@ -43,7 +44,7 @@ namespace {
 namespace fs = std::filesystem;
 
 constexpr unsigned SlotCount = 10;
-constexpr auto MaxStateSize = 256 * 1024 * 1024;
+constexpr auto MaxStateSize = Common::Compression::MaxSwitchStateBytes;
 bool menu_initialized = false;
 
 struct MenuCheats {
@@ -140,20 +141,37 @@ void SavePreview(Core::System& system, Vulkan::RendererVulkan& renderer, unsigne
     LOG_WARNING(Frontend, "Saved slot {} without a preview", slot);
 }
 
+void RecoverSlot(const fs::path& path) {
+    const fs::path backup = path.string() + ".previous";
+    if (!fs::exists(path) && fs::is_regular_file(backup)) {
+        fs::rename(backup, path);
+        LOG_WARNING(Frontend, "Restored interrupted save-state replacement");
+    }
+}
+
 void SaveSlot(Core::System& system, const fs::path& path) {
+    RecoverSlot(path);
     const auto data = system.SaveStateBuffer();
+    if (data.empty() || data.size() > MaxStateSize)
+        throw std::runtime_error("Save state exceeds the readable size limit");
     const fs::path pending = path.string() + ".pending";
     const fs::path backup = path.string() + ".previous";
-    {
+    try {
         std::ofstream out(pending, std::ios::binary | std::ios::trunc);
         out.write(reinterpret_cast<const char*>(data.data()), data.size());
         out.close();
-        if (!out) {
-            fs::remove(pending);
+        if (!out || fs::file_size(pending) != data.size())
             throw std::runtime_error("Could not write the save state");
+        // Check SD reads in small chunks before moving the previous good slot.
+        std::ifstream verify(pending, std::ios::binary);
+        std::vector<u8> block(64 * 1024);
+        for (std::size_t offset = 0; offset < data.size(); offset += block.size()) {
+            const auto count = std::min(block.size(), data.size() - offset);
+            if (!verify.read(reinterpret_cast<char*>(block.data()), count) ||
+                !std::equal(block.begin(), block.begin() + count, data.begin() + offset))
+                throw std::runtime_error("Could not verify save-state data");
         }
-    }
-    try {
+        verify.close();
         if (fs::exists(path)) {
             fs::remove(backup);
             fs::rename(path, backup);
@@ -167,21 +185,27 @@ void SaveSlot(Core::System& system, const fs::path& path) {
         fs::remove(pending, ignored);
         throw;
     }
-    fs::remove(backup);
+    std::error_code ignored;
+    fs::remove(backup, ignored);
+    LOG_INFO(Frontend, "Committed save state ({} bytes)", data.size());
 }
 
-void LoadSlot(Core::System& system, const fs::path& path) {
+void LoadSlot(Core::System& system, const fs::path& path, bool& restoring) {
     std::ifstream in(path, std::ios::binary | std::ios::ate);
     const auto size = in.tellg();
-    if (size <= 0 || size > MaxStateSize) {
+    if (size <= 0 || size > static_cast<std::streamoff>(MaxStateSize)) {
         throw std::runtime_error("Invalid save-state file size");
     }
     std::vector<u8> data(static_cast<size_t>(size));
     in.seekg(0);
-    if (!in.read(reinterpret_cast<char*>(data.data()), size) ||
-        !system.LoadStateBuffer(std::move(data))) {
-        throw std::runtime_error("Could not load the save state");
-    }
+    if (!in.read(reinterpret_cast<char*>(data.data()), size))
+        throw std::runtime_error("Could not read the save state");
+    in.close();
+    LOG_INFO(Frontend, "Restoring save state ({} bytes)", data.size());
+    restoring = true;
+    const bool loaded = system.LoadStateBuffer(std::move(data));
+    restoring = false;
+    if (!loaded) throw std::runtime_error("State rejected before restoring 3DS hardware");
 }
 
 } // namespace
@@ -212,8 +236,10 @@ WoPlayMenuResult RunWoPlayMenu(Core::System& system, SettingsMenu& settings,
     for (unsigned slot = 1; slot <= SlotCount; ++slot) {
         std::error_code error;
         const auto path = SlotPath(slot);
-        if (!fs::exists(path, error) && fs::is_regular_file(path.string() + ".previous", error)) {
-            fs::rename(path.string() + ".previous", path, error);
+        try {
+            RecoverSlot(path);
+        } catch (const fs::filesystem_error& e) {
+            LOG_WARNING(Frontend, "Could not recover slot {}: {}", slot, e.what());
         }
         if (fs::is_regular_file(path, error)) {
             frame.occupied |= 1u << (slot - 1);
@@ -350,6 +376,7 @@ WoPlayMenuResult RunWoPlayMenu(Core::System& system, SettingsMenu& settings,
         system.RequestReset();
     } else if ((frame.action == WoSave || frame.action == WoLoad) && frame.index > 0 &&
                static_cast<unsigned>(frame.index) <= SlotCount) {
+        bool restoring = false;
         try {
             // Like Core::System's normal save-state signal, wait for outstanding HLE
             // callbacks. They can contain host I/O that cannot be serialized.
@@ -363,6 +390,8 @@ WoPlayMenuResult RunWoPlayMenu(Core::System& system, SettingsMenu& settings,
                     throw std::runtime_error("Timed out waiting for pending 3DS services");
                 }
             }
+            if (!system.GPU().WaitIdleForPause())
+                throw std::runtime_error("3DS GPU busy before state operation");
             const auto path = SlotPath(static_cast<unsigned>(frame.index));
             if (frame.action == WoSave) {
                 SaveSlot(system, path);
@@ -373,11 +402,12 @@ WoPlayMenuResult RunWoPlayMenu(Core::System& system, SettingsMenu& settings,
                 }
                 LOG_INFO(Frontend, "Saved WoPlay slot {}", frame.index);
             } else {
-                LoadSlot(system, path);
+                LoadSlot(system, path, restoring);
                 LOG_INFO(Frontend, "Loaded WoPlay slot {}", frame.index);
             }
         } catch (const std::exception& error) {
             LOG_ERROR(Frontend, "WoPlay save-state slot {}: {}", frame.index, error.what());
+            if (restoring) return WoPlayMenuResult::RestoreFailed;
         }
     }
     return result;

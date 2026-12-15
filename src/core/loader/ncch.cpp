@@ -464,6 +464,12 @@ ResultStatus AppLoader_NCCH::Load(std::shared_ptr<Kernel::Process>& process) {
 
     if (OpenUpdateNCCH() == ResultStatus::Success) {
         overlay_ncch = &update_ncch;
+#ifdef __SWITCH__
+        const auto update_id = UPDATE_TID_HIGH | (ncch_program_id & 0xffffffffULL);
+        const auto metadata = Service::AM::GetTitleMetadata(Service::FS::MediaType::SDMC, update_id);
+        LOG_INFO(Frontend, "Using update {:016X} v{} for {}", update_id,
+                 metadata.GetTitleVersion(), program_id);
+#endif
     }
 
     if (auto room_member = Network::GetRoomMember().lock()) {

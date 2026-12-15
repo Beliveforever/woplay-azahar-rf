@@ -1,7 +1,7 @@
 {
   "id": "azahar-rf",
   "name": "Azahar-RF",
-  "version": "1.1.6",
+  "version": "1.1.8",
   "stateRevision": "b36570a5ad88ab60a60714a3f1634e0df85a6371",
   "nro": "woplay-azahar-rf.nro",
   "settings": "../../config/cores/azahar-rf/settings.json",
@@ -40,7 +40,6 @@
     "azahar_rf_link_resolution",
     "azahar_rf_bottom_resolution_factor",
     "azahar_rf_dynamic_resolution",
-    "azahar_rf_antialiasing",
     "azahar_rf_screen_supersampling",
     "azahar_rf_filter_mode",
     "azahar_rf_screen_upscaling",

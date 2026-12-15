@@ -119,6 +119,7 @@ add_library(citra_common STATIC EXCLUDE_FROM_ALL
     x64/xbyak_abi.h
     x64/xbyak_util.h
     zstd_compression.cpp
+    $<$<PLATFORM_ID:NintendoSwitch>:switch_state_stream.cpp>
     zstd_compression.h
   )
 

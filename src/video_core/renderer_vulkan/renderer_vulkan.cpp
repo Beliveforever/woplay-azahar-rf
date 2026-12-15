@@ -6,7 +6,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
-#include "common/switch_hunter.h"
+#include "common/switch_diagnostics.h"
 #include "common/assert.h"
 #include "common/diagnostics.h"
 #include "common/hash.h"
@@ -2254,25 +2254,11 @@ void RendererVulkan::Compose() {
     system.frame_limiter.SetPacingScale(main_present_window.SpeedScale());
 
 #ifdef __SWITCH__
-    if (Common::Hunter::Active()) {
-        // WaitWorker alone only waits for the submission thread. Wait on the
-        // submitted tick before aging/recycling frame resources. Do not wait
-        // on CurrentTick itself: it belongs to an unsubmitted command buffer.
-        const auto tick = scheduler.CurrentTick() - 1;
-        Common::Hunter::submitted.store(tick, std::memory_order_relaxed);
-        if (tick != 0) {
-            try {
-                scheduler.Wait(tick);
-            } catch (const vk::DeviceLostError&) {
-                LOG_ERROR(Render_Vulkan, "MH device lost waiting for tick {}, completed {}, frame {}",
-                          tick, scheduler.GetMasterSemaphore()->KnownGpuTick(),
-                          Common::Hunter::frames.load());
-                throw;
-            }
-        }
-        Common::Hunter::completed.store(scheduler.GetMasterSemaphore()->KnownGpuTick(),
+    if (Common::SwitchDiagnostics::Active()) {
+        Common::SwitchDiagnostics::submitted.store(scheduler.CurrentTick() - 1, std::memory_order_relaxed);
+        Common::SwitchDiagnostics::completed.store(scheduler.GetMasterSemaphore()->KnownGpuTick(),
                                        std::memory_order_relaxed);
-        ++Common::Hunter::frames;
+        ++Common::SwitchDiagnostics::frames;
     }
 #endif
     system.perf_stats->EndSwap();

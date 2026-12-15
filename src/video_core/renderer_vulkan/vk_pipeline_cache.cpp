@@ -3,6 +3,9 @@
 // Refer to the LICENSE.txt file included.
 
 #include <algorithm>
+#ifdef __SWITCH__
+#include "video_core/renderer_vulkan/switch_cache_recovery.h"
+#endif
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
@@ -508,21 +511,56 @@ void PipelineCache::SwitchCache(u64 title_id, const std::atomic_bool& stop_loadi
 }
 
 bool PipelineCache::LoadCacheCrashed(u64 title_id) const {
+#ifdef __SWITCH__
+    // Both initial loading and GSP title switches recover in SetCacheLoadFlag.
+    // Returning a crash here would abort the emulation loop with status 17.
+    return false;
+#else
     return Settings::values.use_disk_shader_cache && !load_flag_titles.contains(title_id) &&
            FileUtil::Exists(GetLoadFlagPath(title_id));
+#endif
+}
+
+bool PipelineCache::DiskCacheEnabled(u64 title_id) const {
+    return Settings::values.use_disk_shader_cache && !memory_only_titles.contains(title_id);
 }
 
 bool PipelineCache::SetCacheLoadFlag(u64 title_id) {
     // Buggy drivers can crash while building the cached pipelines, and the crash would then repeat
     // on every load. The flag lets the next load detect it and warn the user.
-    if (!Settings::values.use_disk_shader_cache || !EnsureDirectories()) {
+    if (!DiskCacheEnabled(title_id)) {
+        return false;
+    }
+    if (!EnsureDirectories()) {
+#ifdef __SWITCH__
+        memory_only_titles.insert(title_id);
+#endif
+        return false;
+    }
+#ifdef __SWITCH__
+    const auto marker = GetLoadFlagPath(title_id);
+    if (!load_flag_titles.contains(title_id) && FileUtil::Exists(marker)) {
+        std::vector<std::filesystem::path> files{GetDriverCachePath(title_id),
+                                                 GetLegacyDriverCachePath(title_id)};
+        for (const char* stage : {"vs", "fs", "gs", "pl"}) {
+            files.emplace_back(fmt::format("{}/{:016X}_{}.vkch", GetTransferableDir(), title_id, stage));
+        }
+        if (!QuarantineInterruptedCache(marker, files)) {
+            memory_only_titles.insert(title_id);
+            LOG_WARNING(Render_Vulkan, "Cache recovery failed for {:016X}, using RAM only", title_id);
+            return false;
+        }
+        LOG_WARNING(Render_Vulkan, "Isolated interrupted shader cache for {:016X}, rebuilding", title_id);
+    }
+#endif
+    if (!FileUtil::CreateEmptyFile(GetLoadFlagPath(title_id))) {
+        LOG_ERROR(Render_Vulkan, "Failed to create the load flag of title_id={:016X}", title_id);
+#ifdef __SWITCH__
+        memory_only_titles.insert(title_id);
+#endif
         return false;
     }
     load_flag_titles.insert(title_id);
-    if (!FileUtil::CreateEmptyFile(GetLoadFlagPath(title_id))) {
-        LOG_ERROR(Render_Vulkan, "Failed to create the load flag of title_id={:016X}", title_id);
-        return false;
-    }
     return true;
 }
 
@@ -575,7 +613,7 @@ void PipelineCache::LoadDriverPipelineDiskCache(
     };
 
     // Try to load existing pipeline cache if disk cache is enabled and directories exist
-    if (!Settings::values.use_disk_shader_cache || !EnsureDirectories()) {
+    if (!DiskCacheEnabled(GetProgramID()) || !EnsureDirectories()) {
         load_cache(false);
         return;
     }
@@ -668,7 +706,7 @@ void PipelineCache::SaveDriverPipelineDiskCache() {
     std::scoped_lock lock{driver_cache_mutex};
 
     // Save Vulkan pipeline cache
-    if (!Settings::values.use_disk_shader_cache || !driver_pipeline_cache) {
+    if (!DiskCacheEnabled(GetProgramID()) || !driver_pipeline_cache) {
         return;
     }
 

@@ -348,9 +348,9 @@ struct SettingsMenu::State {
         toggle(Display, {"拉伸上屏", "Stretch top screen"}, v.screen_top_stretch, E::Layout);
         toggle(Display, {"拉伸下屏", "Stretch bottom screen"}, v.screen_bottom_stretch, E::Layout);
 
-        choices(Graphics, {"抗锯齿", "Multisample antialiasing"}, v.antialiasing, E::Live,
-                {{"关", "Off"}, {"MSAA 2x", "MSAA 2x"}, {"MSAA 4x", "MSAA 4x"},
-                 {"MSAA 8x", "MSAA 8x"}, {"MSAA 16x", "MSAA 16x"}});
+        // MSAA is unstable on Switch. Keep it out of both settings loaders so old
+        // settings.ini entries and WoPlay presets cannot re-enable it.
+        v.antialiasing = Settings::AntiAliasingMethod::None;
         choices(Graphics, {"纹理增强", "Texture enhancement"}, v.texture_filter, E::Live,
                 {{"关", "Off"}, {"Anime4K", "Anime4K"}, {"Bicubic", "Bicubic"},
                  {"ScaleForce", "ScaleForce"}, {"xBRZ", "xBRZ"}, {"MMPX", "MMPX"}});

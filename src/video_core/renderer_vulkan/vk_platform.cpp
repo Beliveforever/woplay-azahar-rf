@@ -53,7 +53,7 @@ static VKAPI_ATTR VkBool32 VKAPI_CALL DebugUtilsCallback(
         level = Common::Log::Level::Error;
         break;
     case vk::DebugUtilsMessageSeverityFlagBitsEXT::eWarning:
-        level = Common::Log::Level::Info;
+        level = Common::Log::Level::Warning;
         break;
     case vk::DebugUtilsMessageSeverityFlagBitsEXT::eInfo:
     case vk::DebugUtilsMessageSeverityFlagBitsEXT::eVerbose:
@@ -345,7 +345,12 @@ vk::UniqueInstance CreateInstance(const Common::DynamicLibrary& library,
             VK_VERSION_MAJOR(available_version), VK_VERSION_MINOR(available_version)));
     }
 
+#ifdef __SWITCH__
+    // Mesa reports native channel faults through debug utils without a validation layer.
+    const auto extensions = GetInstanceExtensions(window_type, true);
+#else
     const auto extensions = GetInstanceExtensions(window_type, enable_validation);
+#endif
 
     const vk::ApplicationInfo application_info = {
         .pApplicationName = "Citra",
@@ -431,6 +436,12 @@ vk::UniqueInstance CreateInstance(const Common::DynamicLibrary& library,
 
 vk::UniqueDebugUtilsMessengerEXT CreateDebugMessenger(vk::Instance instance) {
     const vk::DebugUtilsMessengerCreateInfoEXT msg_ci = {
+#ifdef __SWITCH__
+        .messageSeverity = vk::DebugUtilsMessageSeverityFlagBitsEXT::eError |
+                           vk::DebugUtilsMessageSeverityFlagBitsEXT::eWarning,
+        .messageType = vk::DebugUtilsMessageTypeFlagBitsEXT::eGeneral |
+                       vk::DebugUtilsMessageTypeFlagBitsEXT::eValidation,
+#else
         .messageSeverity = vk::DebugUtilsMessageSeverityFlagBitsEXT::eInfo |
                            vk::DebugUtilsMessageSeverityFlagBitsEXT::eError |
                            vk::DebugUtilsMessageSeverityFlagBitsEXT::eWarning |
@@ -439,6 +450,7 @@ vk::UniqueDebugUtilsMessengerEXT CreateDebugMessenger(vk::Instance instance) {
                        vk::DebugUtilsMessageTypeFlagBitsEXT::eValidation |
                        vk::DebugUtilsMessageTypeFlagBitsEXT::eDeviceAddressBinding |
                        vk::DebugUtilsMessageTypeFlagBitsEXT::ePerformance,
+#endif
         .pfnUserCallback = DebugUtilsCallback,
     };
     return instance.createDebugUtilsMessengerEXTUnique(msg_ci);
@@ -456,9 +468,11 @@ vk::UniqueDebugReportCallbackEXT CreateDebugReportCallback(vk::Instance instance
 }
 
 DebugCallback CreateDebugCallback(vk::Instance instance, bool& debug_utils_supported) {
+#ifndef __SWITCH__
     if (!Settings::values.renderer_debug) {
         return {};
     }
+#endif
     const auto properties = vk::enumerateInstanceExtensionProperties();
     if (properties.empty()) {
         LOG_ERROR(Render_Vulkan, "Failed to query extension properties");
@@ -470,7 +484,9 @@ DebugCallback CreateDebugCallback(vk::Instance instance, bool& debug_utils_suppo
     // Prefer debug util messenger if available.
     debug_utils_supported = it != properties.end();
     if (debug_utils_supported) {
-        return CreateDebugMessenger(instance);
+        auto callback = CreateDebugMessenger(instance);
+        LOG_INFO(Frontend, "Vulkan debug utils callback active");
+        return callback;
     }
     // Otherwise fallback to debug report callback.
     return CreateDebugReportCallback(instance);

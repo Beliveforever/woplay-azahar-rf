@@ -7,12 +7,15 @@
 #include <cstring>
 #include <nlohmann/json.hpp>
 
+#ifndef WOPLAY_SINGLE_SCREEN
 // Decode LUTs with the same image loader as overlays.
 extern "C" unsigned char* stbi_load(const char* file, int* w, int* h, int* components, int desired) {
     *components = 4;
     return desired == 4 ? wo_load_overlay_rgba(file, w, h) : nullptr;
 }
 extern "C" void stbi_image_free(void* pixels) { std::free(pixels); }
+
+#endif
 
 namespace TicoVulkan {
 // Adapter for the SFC shader chain. Only the upload command pool belongs to us.
@@ -222,8 +225,13 @@ void DeferDestroyBuffer(Buffer &buf)
 
 namespace WoEffects {
 using namespace TicoVulkan;
+#ifdef WOPLAY_SINGLE_SCREEN
+constexpr size_t screenCount = 1;
+#else
+constexpr size_t screenCount = 2;
+#endif
 struct Layer {
-    std::array<std::unique_ptr<TicoShaderChain>, 2> chains;
+    std::array<std::unique_ptr<TicoShaderChain>, screenCount> chains;
     std::vector<TicoSlang::Parameter> defaults;
 };
 static std::vector<Layer> layers;
@@ -324,7 +332,7 @@ bool Reload() {
             layer.defaults = layer.chains.front()->Parameters();
         }
         lastPreset = path;
-        const auto msg = "Loaded layers for both screens: " + std::to_string(layers.size());
+        const auto msg = "Loaded Slang layers: " + std::to_string(layers.size());
         woplay_core_log(2, "Slang", msg.c_str());
     }
     if (layers.empty()) return false;

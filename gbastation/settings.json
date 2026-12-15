@@ -699,34 +699,6 @@
               ]
             },
             {
-              "key": "azahar_rf_antialiasing",
-              "label": "抗锯齿",
-              "type": "enum",
-              "default": "0",
-              "choices": [
-                {
-                  "value": "0",
-                  "label": "关"
-                },
-                {
-                  "value": "1",
-                  "label": "MSAA 2×"
-                },
-                {
-                  "value": "2",
-                  "label": "MSAA 4×"
-                },
-                {
-                  "value": "3",
-                  "label": "MSAA 8×"
-                },
-                {
-                  "value": "4",
-                  "label": "MSAA 16×"
-                }
-              ]
-            },
-            {
               "key": "azahar_rf_screen_supersampling",
               "label": "缩小时超采样",
               "type": "enum",

@@ -72,6 +72,7 @@ public:
 
     /// Returns true when the emulator crashed the last time it loaded the caches of the title
     bool LoadCacheCrashed(u64 title_id) const;
+    bool DiskCacheEnabled(u64 title_id) const;
 
     /// Binds a pipeline using the provided information
     /// `vertices` is for the log only: what a draw that had to wait was
@@ -330,6 +331,7 @@ private:
     std::shared_ptr<ShaderDiskCache> curr_disk_cache{};
 
     std::unordered_set<u64> load_flag_titles;
+    std::unordered_set<u64> memory_only_titles;
 };
 
 } // namespace Vulkan

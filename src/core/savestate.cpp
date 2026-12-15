@@ -15,6 +15,9 @@
 #include "common/scm_rev.h"
 #include "common/swap.h"
 #include "common/zstd_compression.h"
+#ifdef __SWITCH__
+#include "common/switch_state_stream.h"
+#endif
 #include "core/core.h"
 #include "core/loader/loader.h"
 #include "core/movie.h"
@@ -300,6 +303,10 @@ void System::LoadState(u32 slot) {
 }
 
 std::vector<u8> System::SaveStateBuffer() const {
+#ifdef __SWITCH__
+    if (app_loader && !app_loader->SupportsSaveStates())
+        throw std::runtime_error("The active loader does not support save states");
+#else
     std::ostringstream sstream{std::ios_base::binary};
     // Serialize
     oarchive oa{sstream};
@@ -311,6 +318,7 @@ std::vector<u8> System::SaveStateBuffer() const {
     if (buffer.empty()) {
         throw std::runtime_error("Could not compress save state");
     }
+#endif
 
     CSTHeader header{};
     header.filetype = header_magic_bytes;
@@ -318,6 +326,8 @@ std::vector<u8> System::SaveStateBuffer() const {
     std::string rev_bytes;
     CryptoPP::StringSource ss(Common::g_scm_rev, true,
                               new CryptoPP::HexDecoder(new CryptoPP::StringSink(rev_bytes)));
+    if (rev_bytes.size() != header.revision.size())
+        throw std::runtime_error("Missing core build revision for state header");
     std::memcpy(header.revision.data(), rev_bytes.data(), sizeof(header.revision));
     header.time = std::chrono::duration_cast<std::chrono::seconds>(
                       std::chrono::system_clock::now().time_since_epoch())
@@ -333,12 +343,26 @@ std::vector<u8> System::SaveStateBuffer() const {
                 std::min(build_version.length(), sizeof(header.build_version) - 1));
 
     std::vector<u8> result((u8*)&header, (u8*)&header + sizeof(header));
+#ifdef __SWITCH__
+    Common::Compression::AppendSwitchState(result, [this](std::ostream& stream) {
+        oarchive archive{stream};
+        archive & *this;
+    });
+#else
     std::copy(buffer.begin(), buffer.end(), std::back_inserter(result));
+#endif
 
     return result;
 }
 
 bool System::LoadStateBuffer(std::vector<u8> buffer) {
+#ifdef __SWITCH__
+    if (app_loader && !app_loader->SupportsSaveStates()) return false;
+    if (const auto room = Network::GetRoomMember().lock(); room && room->IsConnected()) {
+        LOG_ERROR(Core, "Cannot restore a state during multiplayer");
+        return false;
+    }
+#endif
     CSTHeader header;
 
     if (buffer.size() < sizeof(header)) {
@@ -346,7 +370,7 @@ bool System::LoadStateBuffer(std::vector<u8> buffer) {
         return false;
     }
 
-    header = *((CSTHeader*)buffer.data());
+    std::memcpy(&header, buffer.data(), sizeof(header));
 
     if (header.filetype != header_magic_bytes) {
         LOG_ERROR(Core, "Invalid save state");
@@ -373,6 +397,12 @@ bool System::LoadStateBuffer(std::vector<u8> buffer) {
         LOG_ERROR(Core, "Corrupted or truncated save state payload");
         return false;
     }
+#ifdef __SWITCH__
+    if (!Common::Compression::CheckSwitchState(compressed)) {
+        LOG_ERROR(Core, "Save state checksum, size or frame validation failed before restore");
+        return false;
+    }
+#endif
     Common::Compression::ZstdIStreamBuf zstd_buf{compressed};
     std::istream sstream{&zstd_buf};
     sstream.exceptions(std::ios_base::badbit);

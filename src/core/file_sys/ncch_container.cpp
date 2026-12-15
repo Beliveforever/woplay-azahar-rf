@@ -20,6 +20,11 @@
 #include "core/file_sys/ncch_container.h"
 #include "core/file_sys/patch.h"
 #include "core/file_sys/seed_db.h"
+#ifdef __SWITCH__
+#include "common/archives.h"
+#include "core/file_sys/switch_ncch_reader.h"
+SERIALIZE_EXPORT_IMPL(FileSys::SwitchNcchReader)
+#endif
 #include "core/hw/aes/key.h"
 #include "core/hw/unique_data.h"
 #include "core/loader/boot_code.h"
@@ -303,8 +308,17 @@ Loader::ResultStatus NCCHContainer::LoadHeader() {
     LOG_DEBUG(Service_FS, "NCCH type: {}", file->GetType().to_string());
 
     if (!ncch_header.no_crypto) {
-        // Encrypted NCCH are not supported
+#ifdef __SWITCH__
+        try {
+            file = SwitchNcchReader::OpenEncrypted(file);
+            ncch_header.no_crypto.Assign(1); // Only the verified view is plaintext.
+        } catch (const std::exception& error) {
+            LOG_ERROR(Service_FS, "Cannot open encrypted NCCH: {}", error.what());
+            return Loader::ResultStatus::ErrorEncrypted;
+        }
+#else
         return Loader::ResultStatus::ErrorEncrypted;
+#endif
     }
 
     has_header = true;

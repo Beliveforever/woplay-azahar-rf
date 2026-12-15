@@ -6,7 +6,7 @@
 #include <iterator>
 #include <limits>
 #include <memory>
-#include "common/switch_hunter.h"
+#include "common/switch_diagnostics.h"
 #include "common/archives.h"
 #include "common/common_types.h"
 #include "common/file_util.h"
@@ -55,12 +55,12 @@ ResultVal<std::size_t> DiskFile::Write(const u64 offset, const std::size_t lengt
         return ResultInsufficientSpace;
     }
 #ifdef __SWITCH__
-    if (Common::Hunter::Active() && Common::Hunter::SavePath(file->Filename())) {
-        const auto n = ++Common::Hunter::writes;
-        Common::Hunter::bytes += written;
+    if (Common::SwitchDiagnostics::Active() && Common::SwitchDiagnostics::SavePath(file->Filename())) {
+        const auto n = ++Common::SwitchDiagnostics::writes;
+        Common::SwitchDiagnostics::bytes += written;
         if (flush || n <= 8 || n % 64 == 0) {
-            LOG_INFO(Frontend, "MH save write #{} offset={} bytes={} flush={} frame={}",
-                     n, offset, written, flush, Common::Hunter::frames.load());
+            LOG_INFO(Frontend, "RF save write #{} offset={} bytes={} flush={} frame={}",
+                     n, offset, written, flush, Common::SwitchDiagnostics::frames.load());
         }
     }
 #endif
@@ -81,10 +81,10 @@ bool DiskFile::SetSize(const u64 size) const {
 
 bool DiskFile::Close() {
 #ifdef __SWITCH__
-    const bool trace = Common::Hunter::Active() && mode.write_flag &&
-                       Common::Hunter::SavePath(file->Filename());
+    const bool trace = Common::SwitchDiagnostics::Active() && mode.write_flag &&
+                       Common::SwitchDiagnostics::SavePath(file->Filename());
     const bool closed = file->Close();
-    if (trace) LOG_INFO(Frontend, "MH save close={} frame={}", closed, Common::Hunter::frames.load());
+    if (trace) LOG_INFO(Frontend, "RF save close={} frame={}", closed, Common::SwitchDiagnostics::frames.load());
     return closed;
 #else
     return file->Close();

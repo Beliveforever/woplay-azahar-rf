@@ -11,7 +11,7 @@
 #include <utility>
 #include <boost/serialization/array.hpp>
 #include <fmt/format.h>
-#include "common/switch_hunter.h"
+#include "common/switch_diagnostics.h"
 #include "audio_core/dsp_interface.h"
 #include "audio_core/hle/hle.h"
 #include "audio_core/lle/lle.h"
@@ -1000,28 +1000,7 @@ System::ResultStatus System::Init(Frontend::EmuWindow& emu_window,
     } else {
         custom_tex_manager = std::make_unique<VideoCore::CustomTexManager>(*this);
 #ifdef __SWITCH__
-        // MH3G / MH4G (JP): keep presentation and shader compilation ordered
-        // across scene changes. Both flags are latched during Vulkan creation.
-        // Never save this compatibility choice in the player's settings.
-        Common::Hunter::Begin(loading_title_id);
-        const bool hunter = Common::Hunter::Active();
-        auto& video = Settings::values;
-        const bool async_present = video.async_presentation.GetValue();
-        const bool async_shaders = video.async_shader_compilation.GetValue();
-        SCOPE_EXIT({
-            if (hunter) {
-                video.async_presentation = async_present;
-                video.async_shader_compilation = async_shaders;
-            }
-        });
-        if (hunter) {
-            video.async_presentation = false;
-            video.async_shader_compilation = false;
-            LOG_INFO(Frontend, "MH {:016X} configured scale={}/{}, async present={}, async shaders={}, "
-                     "wait for submitted GPU work before frame retirement", loading_title_id,
-                     video.resolution_factor.GetValue(), video.bottom_resolution_factor.GetValue(),
-                     video.async_presentation.GetValue(), video.async_shader_compilation.GetValue());
-        }
+        Common::SwitchDiagnostics::Begin();
 #endif
         gpu = std::make_unique<VideoCore::GPU>(*this, emu_window, secondary_window);
     }
@@ -1177,7 +1156,7 @@ void System::Shutdown(bool is_deserializing) {
     } else {
         gpu.reset();
 #ifdef __SWITCH__
-        Common::Hunter::active = false;
+        Common::SwitchDiagnostics::active = false;
 #endif
         custom_tex_manager.reset();
     }
@@ -1363,6 +1342,7 @@ void System::DebugUnscheduleAllThreadsFromFrontend(bool unschedule) {
 
 template <class Archive>
 void System::serialize(Archive& ar, const unsigned int file_version) {
+    SCOPE_EXIT({ save_state_status = SaveStateStatus::NONE; });
 
     if (Archive::is_loading::value) {
         save_state_status = SaveStateStatus::LOADING;
@@ -1396,8 +1376,9 @@ void System::serialize(Archive& ar, const unsigned int file_version) {
         t_shutdown = SteadyClock::now();
         reused_hw = memory != nullptr && gpu != nullptr;
 
-        [[maybe_unused]] const System::ResultStatus result =
-            Init(*m_emu_window, m_secondary_window, mem_mode, num_cores);
+        const auto result = Init(*m_emu_window, m_secondary_window, mem_mode, num_cores);
+        if (result != ResultStatus::Success)
+            throw std::runtime_error("Could not reinitialize 3DS hardware while loading state");
         t_init = SteadyClock::now();
     }
 
@@ -1503,7 +1484,6 @@ void System::serialize(Archive& ar, const unsigned int file_version) {
         ar & cheats_pid;
     }
 
-    save_state_status = SaveStateStatus::NONE;
 }
 
 SERIALIZE_IMPL(System)

@@ -4,6 +4,7 @@
 
 #include "common/hitch_tracker.h"
 #include "video_core/renderer_vulkan/vk_texture_runtime.h"
+#include "common/switch_diagnostics.h"
 
 #include <algorithm>
 #include <limits>
@@ -38,6 +39,7 @@
 #include "video_core/renderer_vulkan/vk_render_manager.h"
 #include "video_core/renderer_vulkan/vk_scheduler.h"
 #include "video_core/renderer_vulkan/vk_texture_runtime.h"
+#include "common/switch_diagnostics.h"
 
 #include <vk_mem_alloc.h>
 #include <vulkan/vulkan_format_traits.hpp>
@@ -526,6 +528,9 @@ void TextureRuntime::Finish() {
 
 void TextureRuntime::Retire(Handle&& handle) {
     retired.emplace_back(std::move(handle), GetResourceTick());
+#ifdef __SWITCH__
+    Common::SwitchDiagnostics::retired.store(retired.size(), std::memory_order_relaxed);
+#endif
 }
 
 void TextureRuntime::FreeRetired() {
@@ -541,7 +546,13 @@ void TextureRuntime::FreeRetired() {
             handle.Destroy();
         }
     }
-    std::erase_if(retired, [free_tick](const auto& entry) { return free_tick > entry.second; });
+    const auto count = std::erase_if(retired, [free_tick](const auto& entry) { return free_tick > entry.second; });
+#ifdef __SWITCH__
+    Common::SwitchDiagnostics::retired.store(retired.size(), std::memory_order_relaxed);
+    Common::SwitchDiagnostics::released.fetch_add(count, std::memory_order_relaxed);
+#else
+    (void)count;
+#endif
 }
 
 void TextureRuntime::NoteStorageUse(PAddr addr, u32 width, u32 height, bool r32_view) {

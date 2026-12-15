@@ -3,21 +3,16 @@
 #include <cstdint>
 #include <string_view>
 
-namespace Common::Hunter {
-constexpr bool Matches(std::uint64_t id) {
-    return id == 0x0004000000048100ULL || id == 0x000400000011D700ULL;
-}
-
+namespace Common::SwitchDiagnostics {
 #ifdef __SWITCH__
 // The Switch host runs a single emulated system. Never serialize these flags
 // or edit settings owned by the game, profile or frontend.
 inline std::atomic<bool> active{false};
-inline std::atomic<std::uint64_t> frames{}, submitted{}, completed{}, writes{}, bytes{};
+inline std::atomic<std::uint64_t> frames{}, submitted{}, completed{}, writes{}, bytes{}, retired{}, released{};
 inline bool Active() { return active.load(std::memory_order_relaxed); }
-inline void Begin(std::uint64_t id) {
+inline void Begin() {
     active = false;
-    if (!Matches(id)) return;
-    frames = submitted = completed = writes = bytes = 0;
+    frames = submitted = completed = writes = bytes = retired = released = 0;
     active = true;
 }
 inline bool SavePath(std::string_view path) {
@@ -27,4 +22,4 @@ inline bool SavePath(std::string_view path) {
 #else
 constexpr bool Active() { return false; }
 #endif
-} // namespace Common::Hunter
+} // namespace Common::SwitchDiagnostics

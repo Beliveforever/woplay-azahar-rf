@@ -65,7 +65,7 @@ static VideoCore::DiskResourceLoadCallback MakeThrottledCallback(
 void ShaderDiskCache::Init(const std::atomic_bool& stop_loading,
                            const VideoCore::DiskResourceLoadCallback& callback) {
 
-    if (!Settings::values.use_disk_shader_cache)
+    if (!parent.DiskCacheEnabled(title_id))
         return;
 
     auto new_callback = MakeThrottledCallback(callback);

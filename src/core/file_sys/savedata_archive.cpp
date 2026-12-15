@@ -2,7 +2,7 @@
 // Licensed under GPLv2 or any later version
 // Refer to the misc/licenses/gplv2.txt file included.
 
-#include "common/switch_hunter.h"
+#include "common/switch_diagnostics.h"
 #include "common/archives.h"
 #include "common/file_util.h"
 #include "core/file_sys/disk_archive.h"
@@ -60,8 +60,8 @@ ResultVal<std::unique_ptr<FileBackend>> SaveDataArchive::OpenFile(const Path& pa
 
     const auto full_path = path_parser.BuildHostPath(mount_point);
 #ifdef __SWITCH__
-    if (mode.write_flag && Common::Hunter::SavePath(full_path))
-        LOG_INFO(Frontend, "MH save open (write) frame={}", Common::Hunter::frames.load());
+    if (mode.write_flag && Common::SwitchDiagnostics::SavePath(full_path))
+        LOG_INFO(Frontend, "RF save open (write) frame={}", Common::SwitchDiagnostics::frames.load());
 #endif
 
     switch (path_parser.GetHostStatus(mount_point)) {
@@ -219,8 +219,8 @@ Result SaveDataArchive::CreateFile(const FileSys::Path& path, u64 size, u32 attr
 
     const auto full_path = path_parser.BuildHostPath(mount_point);
 #ifdef __SWITCH__
-    if (Common::Hunter::SavePath(full_path))
-        LOG_INFO(Frontend, "MH save create size={} frame={}", size, Common::Hunter::frames.load());
+    if (Common::SwitchDiagnostics::SavePath(full_path))
+        LOG_INFO(Frontend, "RF save create size={} frame={}", size, Common::SwitchDiagnostics::frames.load());
 #endif
 
     switch (path_parser.GetHostStatus(mount_point)) {

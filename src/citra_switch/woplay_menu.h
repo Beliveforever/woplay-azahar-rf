@@ -12,7 +12,7 @@ class System;
 namespace SwitchFrontend {
 class SettingsMenu;
 
-enum class WoPlayMenuResult { Resume, Exit, Unavailable };
+enum class WoPlayMenuResult { Resume, Exit, Unavailable, RestoreFailed };
 
 WoPlayMenuResult RunWoPlayMenu(Core::System& system, SettingsMenu& settings,
                               const std::atomic<bool>& stop);
