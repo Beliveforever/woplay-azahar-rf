@@ -2,6 +2,7 @@
 // Licensed under GPLv3 or any later version
 // Refer to the LICENSE.txt file included.
 
+#include "common/switch_render_diag.h"
 #include <algorithm>
 #include <bit>
 #include <array>
@@ -150,6 +151,9 @@ MICROPROFILE_DEFINE(GPU_CmdlistProcessing, "GPU", "Cmdlist Processing", MP_RGB(1
 #error "The Android build of this fork is made without the OpenGL renderer (-DENABLE_OPENGL=OFF)"
 #endif
 static bool WantsDecoderThread() {
+    if (RFDiag::Has(RFDiag::NoDecoder)) {
+        return false;
+    }
 #if (defined(__ANDROID__) || defined(__SWITCH__)) && defined(__aarch64__)
     return true;
 #else
@@ -168,7 +172,8 @@ public:
     explicit TargetCheck(GPU& gpu_) : gpu{gpu_} {}
 
     bool Due() override {
-        if ((Common::TraceMarkers::Experiments4() & Common::TraceMarkers::VerifyListRepeat) == 0) {
+        if (!RFDiag::Has(RFDiag::Verify) &&
+            (Common::TraceMarkers::Experiments4() & Common::TraceMarkers::VerifyListRepeat) == 0) {
             return false;
         }
         return turn++ % EVERY == 0;
@@ -193,6 +198,9 @@ public:
                                 Read(start, end, now);
         kept_start = 0;
         if (!comparable) {
+#ifdef RF_RENDER_DIAGNOSTIC
+            ++RFDiag::unavailable;
+#endif
             not_comparable++;
             return false;
         }
@@ -202,6 +210,14 @@ public:
         }
         made++;
         const bool different = differing > MOST_BYTES_OFF;
+#ifdef RF_RENDER_DIAGNOSTIC
+        ++RFDiag::checked;
+        RFDiag::different += different;
+        if (made < 4 || (different && (different_images < 16 || different_images % 64 == 0))) {
+            LOG_INFO(Frontend, "[RFDiag] frame={} rule={} target={:08X} bytes_off={}/{} threshold={}",
+                     RFDiag::frames, rule, start, differing, now.size(), MOST_BYTES_OFF);
+        }
+#endif
         if (differing != 0) {
             different_images += different;
             if (told < 16 || (told & 63) == 0) {
@@ -256,6 +272,9 @@ public:
                                 Read(copy.source, copy.source + span, now);
         kept_start = 0;
         if (!comparable) {
+#ifdef RF_RENDER_DIAGNOSTIC
+            ++RFDiag::unavailable;
+#endif
             not_comparable++;
             return;
         }
@@ -291,6 +310,13 @@ public:
             }
         }
         measured++;
+#ifdef RF_RENDER_DIAGNOSTIC
+        if (measured <= 8 || measured % 64 == 0) {
+            LOG_INFO(Frontend, "[RFDiag] frame={} rule={} target={:08X} blended vs first "
+                     "RGB_delta_gt8={}/{} alpha_delta_gt8={}/{}",
+                     RFDiag::frames, rule, copy.source, rgb_gt_8, rgb_bytes, alpha_gt_8, alpha_bytes);
+        }
+#endif
         if (measured <= 16 || (measured & 63) == 0) {
             const double rgb_avg =
                 rgb_bytes != 0 ? static_cast<double>(rgb_sum) / static_cast<double>(rgb_bytes)
@@ -365,9 +391,7 @@ GPU::GPU(Core::System& system, Frontend::EmuWindow& emu_window,
     // The rules that find work that need not be done. This is the one place they are named:
     // a new rule is a class behind VideoCore::WorkRule and a line here. Their order does not
     // matter, each is told of everything and votes.
-#ifdef CITRA_ENABLE_TRACE_MARKERS
-    // (The switch of the checks is read by builds with trace markers only: in any other the
-    // rules are given nobody to ask, and nothing of it is in their way)
+#if defined(CITRA_ENABLE_TRACE_MARKERS) || defined(RF_RENDER_DIAGNOSTIC)
     rule_verify = std::make_unique<TargetCheck>(*this);
 #endif
     work_rules->Add(std::make_unique<RepeatedEyeRule>(rule_verify.get()));
@@ -388,7 +412,7 @@ GPU::GPU(Core::System& system, Frontend::EmuWindow& emu_window,
 
     if (WantsDecoderThread()) {
         LOG_INFO(HW_GPU, "Commands are decoded on a thread of their own");
-        impl->early_completion =
+        impl->early_completion = !RFDiag::Has(RFDiag::Late) &&
             (Common::TraceMarkers::Experiments2() & Common::TraceMarkers::LateGpuCompletion) == 0 &&
             impl->renderer->ComposesApart();
         if (impl->early_completion) {
@@ -1048,6 +1072,16 @@ bool GPU::WaitIdleForPause() {
 #endif
 
 void GPU::ResetHeuristics(ResetReason reason, IdleToken) {
+#ifdef RF_RENDER_DIAGNOSTIC
+    if (reason == ResetReason::RendererReset) {
+        work_rules->Settle();
+        work_rules->OtherWork();
+        work_rules->TakeLeftOutText(0);
+        RFDiag::depth_stats = {};
+        RFDiag::tracker.used = 0;
+        RFDiag::frames = RFDiag::restored = RFDiag::checked = RFDiag::different = RFDiag::unavailable = 0;
+    }
+#endif
     impl->pica.ResetHeuristics(reason == ResetReason::TitleSwitch);
     if (impl->rasterizer != nullptr) {
         impl->rasterizer->ResetHeuristics();
@@ -1168,7 +1202,9 @@ void GPU::ReportDecoderWaits() {
                              called_not_all, called.rewritten, called.from_copy,
                              called.past_the_copies, called.another_list);
     }
+#ifndef RF_RENDER_DIAGNOSTIC
     waits += work_rules->TakeLeftOutText(REPORT_VBLANKS);
+#endif
     const auto [copies_given, copies_read] = impl->memory.TakeSnapshotReadFigures();
     if (copies_given != 0) {
         waits +=
@@ -1624,6 +1660,29 @@ void GPU::SetBufferSwap(u32 screen_id, const Service::GSP::FrameBufferInfo& info
         right_eye_disabler->ReportEndFrame();
         work_rules->EndFrame(FrameFacts{impl->pica.regs.framebuffer_config[0],
                                         Settings::values.disable_right_eye_render.GetValue()});
+#ifdef RF_RENDER_DIAGNOSTIC
+        RFDiag::tracker.used = 0;
+        ++RFDiag::frames;
+        if (RFDiag::frames == 15 || RFDiag::frames % 120 == 0) {
+            const auto& stats = RFDiag::depth_stats;
+            const auto& ops = stats.functions;
+            LOG_INFO(Frontend, "[RFDiag] passes flags={:X} frames={} color_read={} color_write={} "
+                     "z_only={} stencil_only={} bias_hits={} cpu={} stale_mask={} pairs={}",
+                     RFDiag::active.load(), std::min(RFDiag::frames, 120u),
+                     stats.color_read, stats.color_write, stats.z_only, stats.stencil_only,
+                     stats.bias, stats.cpu, stats.stale_mask, stats.pairs);
+            LOG_INFO(Frontend, "[RFDiag] depth never={} always={} eq={} ne={} lt={} "
+                     "le={} gt={} ge={} W={} D16={} stencil={} adjusted={}",
+                     ops[0], ops[1], ops[2], ops[3], ops[4], ops[5], ops[6], ops[7],
+                     stats.w_buffer, stats.d16, stats.stencil, stats.adjusted);
+            if (RFDiag::frames != 15) RFDiag::depth_stats = {};
+            LOG_INFO(Frontend, "[RFDiag] frames={} flags={:04X} decoder={} early={} "
+                     "list_restores={} shader_skips={} checks={} differences={} unavailable={}{}",
+                     RFDiag::frames, RFDiag::active.load(), UsesDecoder(), impl->early_completion,
+                     RFDiag::restored, impl->rasterizer->DrawsNotDrawn(), RFDiag::checked,
+                     RFDiag::different, RFDiag::unavailable, RFDiag::frames == 15 ? std::string{} : work_rules->TakeLeftOutText(120));
+        }
+#endif
     }
 }
 

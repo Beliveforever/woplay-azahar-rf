@@ -2,6 +2,7 @@
 // Licensed under GPLv2 or any later version
 // Refer to the misc/licenses/gplv2.txt file included.
 
+#include "common/switch_render_diag.h"
 #include <algorithm>
 #include <boost/container/small_vector.hpp>
 #include "common/trace_markers.h"
@@ -167,6 +168,13 @@ void FragmentModule::WriteDepth() {
             depth = OpFDiv(f32_id, depth, reciprocal_w);
         }
         depth = OpFClamp(f32_id, depth, ConstF32(0.f), ConstF32(1.f));
+#ifdef RF_RENDER_DIAGNOSTIC
+        if (const auto steps = RFDiag::DepthSteps(config.framebuffer.raw)) {
+            const Id scale = ConstF32(static_cast<float>(steps));
+            const Id integral = OpFloor(f32_id, OpFMul(f32_id, depth, scale));
+            depth = OpFDiv(f32_id, integral, scale);
+        }
+#endif
     } else {
         depth = OpFma(f32_id, z_over_w, depth_scale, depth_offset);
     }

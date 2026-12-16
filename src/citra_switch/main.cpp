@@ -2,6 +2,7 @@ namespace Core11::Cast { void stop(); }
 // SPDX-FileCopyrightText: Azahar Emulator Project
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "common/switch_render_diag.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -632,6 +633,24 @@ int main(int argc, char* argv[]) {
             }
         }
 
+#ifdef RF_RENDER_DIAGNOSTIC
+        auto apply_diagnostic = [&] {
+            const unsigned next = (RFDiag::pending & ~RFDiag::Startup) | RFDiag::launch;
+            if (next != RFDiag::active.load()) {
+                auto& gpu = system.GPU();
+                auto idle = gpu.WaitIdle();
+                gpu.ResetHeuristics(VideoCore::GPU::ResetReason::RendererReset, idle);
+                RFDiag::active.store(next);
+            }
+            LOG_INFO(Frontend, "[RFDiag] preset={} requested={:04X} effective={:04X} restart={} "
+                     "accurate={} async_shader={} depth_mode={} check={}",
+                     char('A' + RFDiag::preset), RFDiag::pending, next, RFDiag::pending != next,
+                     Settings::values.shaders_accurate_mul.GetValue(),
+                     Settings::values.async_shader_compilation.GetValue(),
+                     int(Vulkan::SwitchRenderProbe::mode.load()), RFDiag::Has(RFDiag::Verify));
+        };
+        apply_diagnostic();
+#endif
         using Clock = std::chrono::steady_clock;
         auto last_report = Clock::now();
 #ifdef AZAHAR_WOPLAY_MODULE
@@ -658,6 +677,9 @@ int main(int argc, char* argv[]) {
                 }
 #else
                 settings_menu.Run(system, stop_requested);
+#endif
+#ifdef RF_RENDER_DIAGNOSTIC
+                if (!stop_requested.load()) apply_diagnostic();
 #endif
                 Common::Hitches::NotePaused(false);
                 menu_open.store(false, std::memory_order_release);
@@ -807,6 +829,8 @@ int main(int argc, char* argv[]) {
                 Vulkan::SwitchRenderProbe::capture_requested.store(true, std::memory_order_relaxed);
                 release_menu_buttons |= probe_modifier | HidNpadButton_Y;
             }
+            // The diagnostic menu owns the depth settings; keep only the trace shortcut.
+#ifndef RF_RENDER_DIAGNOSTIC
             for (const auto& [direction, next_mode, name] : kRenderProbeShortcuts) {
                 if (pressed & direction) {
                     Vulkan::SwitchRenderProbe::mode.store(next_mode, std::memory_order_relaxed);
@@ -815,6 +839,7 @@ int main(int argc, char* argv[]) {
                     break;
                 }
             }
+#endif
         }
         SwitchFrontend::UpdateDisplayMode();
 

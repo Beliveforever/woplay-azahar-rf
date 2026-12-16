@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: Azahar Emulator Project
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "common/switch_render_diag.h"
+#include "common/switch_vertex_precision.h"
 #include <algorithm>
 #include <array>
 #include <charconv>
@@ -393,6 +395,10 @@ struct SettingsMenu::State {
         toggle(Performance, {"异步编译着色器", "Async shader compilation"}, v.async_shader_compilation, E::NextLaunch);
         choices(Performance, {"编译期间临时着色器", "Stand-in shaders"}, v.stand_in_shaders, E::Live,
                 {{"关", "Off"}, {"自动", "Auto"}, {"开", "On"}});
+        Choice(Graphics, "vertex_precision", {"顶点计算精度", "Vertex precision"}, E::NextLaunch,
+               static_cast<int>(SwitchVertex::Precision::Automatic),
+               {{"自动", "Auto"}, {"标准", "Standard"}, {"精确", "Precise"}},
+               [](int x) { SwitchVertex::requested = static_cast<SwitchVertex::Precision>(x); });
         toggle(Performance, {"硬件着色器", "Hardware shaders"}, v.use_hw_shader, E::NextLaunch);
         toggle(Performance, {"生成 SPIR-V 着色器", "Generate SPIR-V shaders"}, v.spirv_shader_gen, E::NextLaunch);
         toggle(Performance, {"停用 SPIR-V 优化器", "Disable SPIR-V optimizer"}, v.disable_spirv_optimizer, E::NextLaunch);
@@ -564,6 +570,33 @@ void SettingsMenu::ApplyWoPlayOptions(Core::System* system) {
         return err == std::errc{} && ptr == value.data()+value.size() && parsed >= min &&
                parsed <= max ? parsed : fallback;
     };
+#ifdef RF_RENDER_DIAGNOSTIC
+    const auto enabled = [&](const char* name) { return number(name, 0, 0, 1) == 1; };
+    unsigned manual = 0;
+    if (enabled("diag_all")) manual |= RFDiag::FullDraw;
+    if (enabled("diag_eye")) manual |= RFDiag::NoEye;
+    if (enabled("diag_run")) manual |= RFDiag::NoRun;
+    if (enabled("diag_twin")) manual |= RFDiag::NoTwin;
+    if (enabled("diag_liveness")) manual |= RFDiag::NoLiveness;
+    if (enabled("diag_list")) manual |= RFDiag::NoList;
+    if (enabled("diag_depth")) manual |= RFDiag::PreserveDepth;
+    if (enabled("diag_load")) manual |= RFDiag::FullLoad;
+    if (enabled("diag_ignore")) manual |= RFDiag::Always;
+    if (enabled("diag_mul")) manual |= RFDiag::Accurate;
+    if (enabled("diag_decoder")) manual |= RFDiag::NoDecoder;
+    if (enabled("diag_late")) manual |= RFDiag::Late;
+    if (enabled("diag_shader")) manual |= RFDiag::SyncShaders;
+    const int depth = number("diag_position", 0, 0, 2);
+    if (depth == 1) manual |= RFDiag::Normal;
+    if (depth == 2) manual |= RFDiag::Fragment;
+    RFDiag::preset = number("diag_preset", 0, 0, 17);
+    RFDiag::pending = RFDiag::Preset(RFDiag::preset, manual);
+    if (enabled("diag_check")) RFDiag::pending |= RFDiag::Verify;
+    if (!system) {
+        RFDiag::launch = RFDiag::pending & RFDiag::Startup;
+        RFDiag::active.store(RFDiag::pending);
+    }
+#endif
     DualScreen::Config next_layout;
     next_layout.rotation = number("upright_screen", 0, 0, 3);
     next_layout.swap = number("swap_screen", 0, 0, 1);
@@ -606,6 +639,10 @@ void SettingsMenu::ApplyWoPlayOptions(Core::System* system) {
             // disables the native texture filter, including after preset recall.
             if (key == "azahar_rf_texture_filter" &&
                 std::string_view(wo_option("shaderEnabled", "false")) == "true") next = 0;
+#ifdef RF_RENDER_DIAGNOSTIC
+            if (option.key == "shaders_accurate_mul" && RFDiag::Has(RFDiag::Accurate)) next = 1;
+            if (option.key == "async_shader_compilation" && RFDiag::Has(RFDiag::SyncShaders)) next = 0;
+#endif
             if (option.value != next) {
                 option.value = next;
                 option.set(next);

@@ -2,6 +2,7 @@
 // Licensed under GPLv2 or any later version
 // Refer to the misc/licenses/gplv2.txt file included.
 
+#include "common/switch_render_diag.h"
 #include <algorithm>
 #include <string>
 #include <fmt/format.h>
@@ -118,7 +119,7 @@ bool RepeatedEyeRule::LeavesOut(DrawFacts& facts) {
             leaving_out = frames_alike >= FRAMES_ALIKE && alike_target == target && !verifying &&
                           frame_number >= held_until &&
                           (Common::TraceMarkers::Experiments3() &
-                           Common::TraceMarkers::KeepRepeatedPass) == 0;
+                           Common::TraceMarkers::KeepRepeatedPass) == 0 && !RFDiag::Has(RFDiag::NoEye);
         } else {
             // Something else is drawn once the image was taken out: no second run of it. Not
             // a contradiction, a frame of one image goes this way.

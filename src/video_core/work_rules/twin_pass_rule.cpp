@@ -2,6 +2,7 @@
 // Licensed under GPLv2 or any later version
 // Refer to the misc/licenses/gplv2.txt file included.
 
+#include "common/switch_render_diag.h"
 #include <algorithm>
 #include <bit>
 #include <chrono>
@@ -324,7 +325,7 @@ bool TwinPassRule::PutsOffCopy(DrawFacts& facts) {
     const bool puts_off =
         compared && frames_alike >= FRAMES_ALIKE && keep_frames > FRAMES_ALIKE &&
         (rows_read & all) != all && !verifying &&
-        (Common::TraceMarkers::Experiments3() & Common::TraceMarkers::KeepSecondScenePass) == 0 &&
+        (Common::TraceMarkers::Experiments3() & Common::TraceMarkers::KeepSecondScenePass) == 0 && !RFDiag::Has(RFDiag::NoTwin) &&
         (Common::TraceMarkers::Experiments4() & Common::TraceMarkers::KeepSceneCopy) == 0;
     if (!puts_off) {
         return false;
@@ -559,7 +560,7 @@ bool TwinPassRule::LeavesOut(DrawFacts& facts) {
             twins = compared;
             leaving_out = compared && frames_alike >= FRAMES_ALIKE && !verifying &&
                           (Common::TraceMarkers::Experiments3() &
-                           Common::TraceMarkers::KeepSecondScenePass) == 0;
+                           Common::TraceMarkers::KeepSecondScenePass) == 0 && !RFDiag::Has(RFDiag::NoTwin);
         } else {
             phase = Phase::Idle;
         }

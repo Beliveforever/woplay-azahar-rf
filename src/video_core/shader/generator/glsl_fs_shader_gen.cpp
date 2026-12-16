@@ -2,6 +2,7 @@
 // Licensed under GPLv3 or any later version
 // Refer to the LICENSE.txt file included.
 
+#include "common/switch_render_diag.h"
 #include "common/trace_markers.h"
 #include "video_core/shader/generator/glsl_fs_shader_gen.h"
 #include "video_core/shader/generator/shader_gen.h"
@@ -246,6 +247,11 @@ void FragmentModule::WriteDepth() {
     }
     if (config.framebuffer.depth_from_fragcoord) {
         out += "depth = clamp(depth, 0.0, 1.0);\n";
+#ifdef RF_RENDER_DIAGNOSTIC
+        if (const auto steps = RFDiag::DepthSteps(config.framebuffer.raw)) {
+            out += fmt::format("depth = floor(depth * {0}.0) / {0}.0;\n", steps);
+        }
+#endif
     }
 }
 

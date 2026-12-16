@@ -2,6 +2,7 @@
 // Licensed under GPLv3 or any later version
 // Refer to the LICENSE.txt file included.
 
+#include "common/switch_render_diag.h"
 #include <algorithm>
 #include <limits>
 #include <string>
@@ -67,6 +68,9 @@ RenderManager::~RenderManager() = default;
 
 void RenderManager::BeginRendering(const Framebuffer* framebuffer, Common::Rectangle<u32> draw_rect,
                                    bool overwrites_color, bool overwrites_depth) {
+    if (RFDiag::Has(RFDiag::FullLoad)) {
+        overwrites_color = overwrites_depth = false;
+    }
     // What the draw samples, if it said. A pass that was put aside is ended before a draw that
     // samples what it draws to (see SuspendedPass).
     const bool reads_known = std::exchange(next_reads_known, false);
@@ -281,6 +285,9 @@ void RenderManager::BeginRendering(const Framebuffer* framebuffer, Common::Recta
             }
             if (cleared[index]) {
                 return vk::AttachmentLoadOp::eClear;
+            }
+            if (RFDiag::Has(RFDiag::FullLoad)) {
+                return vk::AttachmentLoadOp::eLoad;
             }
             return (overwritten && at_start) || never_load ? vk::AttachmentLoadOp::eDontCare
                                                            : vk::AttachmentLoadOp::eLoad;

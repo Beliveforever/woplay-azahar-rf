@@ -29,7 +29,7 @@ class PipelineCache;
 
 class ShaderDiskCache {
 public:
-    ShaderDiskCache(PipelineCache& _parent, u64 _title_id) : parent(_parent), title_id(_title_id) {}
+    ShaderDiskCache(PipelineCache& parent, u64 title_id);
 
     void Init(const std::atomic_bool& stop_loading,
               const VideoCore::DiskResourceLoadCallback& callback);
@@ -64,6 +64,7 @@ private:
     using SourceFileCacheVersionHash = std::array<u8, SOURCE_FILE_HASH_LENGTH>;
 
     static SourceFileCacheVersionHash GetSourceFileCacheVersionHash();
+    SourceFileCacheVersionHash GetVertexSourceHash() const;
 
     enum class CacheFileType : u32 {
         VS_CACHE = 0,
@@ -375,6 +376,7 @@ private:
 
     PipelineCache& parent;
     u64 title_id;
+    const bool strict_spirv_vertex;
 
     /// The vertex shaders by the hash of their source (several configurations give the same
     /// source and share one) and the programs stored in the cache file: both also used by the

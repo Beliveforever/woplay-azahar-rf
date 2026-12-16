@@ -2,6 +2,7 @@
 // Licensed under GPLv2 or any later version
 // Refer to the misc/licenses/gplv2.txt file included.
 
+#include "common/switch_render_diag.h"
 #include <algorithm>
 #include <string>
 #include <utility>
@@ -186,7 +187,7 @@ void RepeatedRunRule::BeginSecond() {
     // (not while this run is carried out to be checked, nor for a while after a check failed)
     leaving_out =
         recording && frames_alike >= frames_needed && !verifying && frame >= held_until &&
-        (Common::TraceMarkers::Experiments3() & Common::TraceMarkers::KeepRepeatedPass) == 0;
+        (Common::TraceMarkers::Experiments3() & Common::TraceMarkers::KeepRepeatedPass) == 0 && !RFDiag::Has(RFDiag::NoRun);
 }
 
 void RepeatedRunRule::End(const char* why) {

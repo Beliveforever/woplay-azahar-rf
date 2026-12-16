@@ -26,7 +26,7 @@ namespace Pica::Shader::Generator::SPIRV {
  * Returns an empty vector if the program cannot be decompiled (e.g. recursive or non-ending).
  */
 std::vector<u32> GenerateVertexShader(const Pica::ShaderSetup& setup, const PicaVSConfig& config,
-                                      const ExtraVSConfig& extra);
+                                      const ExtraVSConfig& extra, bool strict_math = false);
 
 /**
  * Emits the SPIR-V 1.3 pass-through vertex shader used for CPU-shaded draws and stand-in warming.

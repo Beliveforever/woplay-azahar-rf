@@ -6,6 +6,7 @@
 // drawing them again (PicaCore::ListRepeat in pica_core_internal.h). Part of PicaCore
 // (pica_core.h).
 
+#include "common/switch_render_diag.h"
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -109,6 +110,19 @@ void PicaCore::ForgetListRepeats() {
 void PicaCore::VerifyKeptImage(PAddr list, u32 slot) {
     ListRepeat& repeat = *list_repeat;
     const u32 differing = rasterizer->VerifyListResult(slot, repeat.records[slot].area);
+#ifdef RF_RENDER_DIAGNOSTIC
+    if (differing == ~0u) {
+        ++RFDiag::unavailable;
+        return;
+    }
+    ++RFDiag::checked;
+    RFDiag::different += differing != 0;
+    if (RFDiag::checked <= 4 ||
+        (differing && (RFDiag::different <= 16 || RFDiag::different % 64 == 0))) {
+        LOG_INFO(Frontend, "[RFDiag] frame={} list={:08X} draws={} colour_pixels_off={}",
+                 RFDiag::frames, list, repeat.records[slot].kept_draws, differing);
+    }
+#endif
     repeat.verified.fetch_add(1, std::memory_order_relaxed);
     if (differing != 0) {
         repeat.verified_different.fetch_add(1, std::memory_order_relaxed);
@@ -490,8 +504,8 @@ bool PicaCore::RunListChecking(const u8* head, u32 size) {
     bool same =
         !repeat.different && repeat.at == record.keys.size() && primitive_assembler.IsEmpty();
     if (same &&
-        (Common::TraceMarkers::Experiments4() & Common::TraceMarkers::VerifyListRepeat) != 0 &&
-        (repeat.verify_turn++ % ListRepeat::VERIFY_EVERY) == 0) {
+        (RFDiag::Has(RFDiag::Verify) || (Common::TraceMarkers::Experiments4() & Common::TraceMarkers::VerifyListRepeat) != 0) &&
+        (repeat.verify_turn++ % (RFDiag::Has(RFDiag::Verify) ? 64u : ListRepeat::VERIFY_EVERY)) == 0) {
         // Drawn after all, and compared with what would have been put back (ProcessCmdList)
         repeat.verify_pending = true;
         same = false;
@@ -576,9 +590,8 @@ bool PicaCore::RepeatOnDraw(bool is_indexed, Facts& facts) {
             // The draws so far are those the kept image is of: it is put back, and this draw
             // and the rest of the list are drawn as usual. (To check: drawn from the start,
             // and compared with the image at this draw.)
-            if ((Common::TraceMarkers::Experiments4() & Common::TraceMarkers::VerifyListRepeat) !=
-                    0 &&
-                (repeat.verify_turn++ % ListRepeat::VERIFY_EVERY) == 0) {
+            if ((RFDiag::Has(RFDiag::Verify) || (Common::TraceMarkers::Experiments4() & Common::TraceMarkers::VerifyListRepeat) != 0) &&
+                (repeat.verify_turn++ % (RFDiag::Has(RFDiag::Verify) ? 64u : ListRepeat::VERIFY_EVERY)) == 0) {
                 repeat.verify_pending = true;
                 repeat.different = true;
                 return true;

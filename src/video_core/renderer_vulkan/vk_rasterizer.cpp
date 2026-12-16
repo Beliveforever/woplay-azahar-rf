@@ -2,6 +2,7 @@
 // Licensed under GPLv3 or any later version
 // Refer to the LICENSE.txt file included.
 
+#include "common/switch_render_diag.h"
 #include <cmath>
 #ifdef __SWITCH__
 #include <fstream>
@@ -1154,7 +1155,8 @@ void RasterizerVulkan::NoteTexelSteppedUnits(u32 units) {
 
 bool RasterizerVulkan::WantsDepthResets(bool stencil_too) const {
 #ifdef __SWITCH__
-    if (SwitchRenderProbe::mode.load(std::memory_order_relaxed) == SwitchRenderProbe::Mode::KeepDepth) {
+    if (RFDiag::Has(RFDiag::PreserveDepth) ||
+        SwitchRenderProbe::mode.load(std::memory_order_relaxed) == SwitchRenderProbe::Mode::KeepDepth) {
         return false;
     }
 #endif
@@ -1174,7 +1176,13 @@ bool RasterizerVulkan::Draw(bool accelerate, bool is_indexed, const VideoCore::D
     }
 
     const bool write_color_fb = shadow_rendering || pipeline_info.GetFinalColorWriteMask(instance);
-    const bool write_depth_fb = pipeline_info.IsDepthWriteEnabled();
+    // The host attachments are chosen later. At this point attachments.depth
+    // still describes the preceding draw, which can be a colour-only target.
+    const auto& ds = pipeline_info.state.depth_stencil;
+    const bool writes_z = ds.depth_test_enable && ds.depth_write_enable;
+    const bool writes_stencil = has_stencil && ds.stencil_test_enable &&
+                                pipeline_info.dynamic_info.stencil_write_mask != 0;
+    const bool write_depth_fb = writes_z || writes_stencil;
     const bool needs_color_fb =
         regs.framebuffer.framebuffer.GetColorBufferPhysicalAddress() != 0 && write_color_fb;
     const bool needs_depth_fb =
@@ -1187,9 +1195,85 @@ bool RasterizerVulkan::Draw(bool accelerate, bool is_indexed, const VideoCore::D
     // the original target selection, write masks and PICA register values for each draw.
     const auto probe_mode = SwitchRenderProbe::mode.load(std::memory_order_relaxed);
     const bool depth_from_fragcoord =
-        needs_depth_fb && probe_mode == SwitchRenderProbe::Mode::FragmentDepth;
-    const bool preserve_depth = probe_mode == SwitchRenderProbe::Mode::KeepDepth;
-    if (needs_depth_fb && probe_mode == SwitchRenderProbe::Mode::IgnoreDepthTest) {
+        needs_depth_fb && (RFDiag::Has(RFDiag::Fragment) ||
+        (!RFDiag::Has(RFDiag::Normal) && probe_mode == SwitchRenderProbe::Mode::FragmentDepth));
+    const bool preserve_depth = RFDiag::Has(RFDiag::PreserveDepth) ||
+                                probe_mode == SwitchRenderProbe::Mode::KeepDepth;
+#ifdef RF_RENDER_DIAGNOSTIC
+    int bias_steps = 0;
+    if (needs_depth_fb) {
+        using Func = Pica::FramebufferRegs::CompareFunc;
+        auto& state = pipeline_info.state.depth_stencil;
+        const Func func = state.depth_compare_op.Value();
+        auto& stats = RFDiag::depth_stats;
+        ++stats.functions[static_cast<unsigned>(func)];
+        stats.w_buffer += regs.rasterizer.depthmap_enable ==
+                          Pica::RasterizerRegs::DepthBuffering::WBuffering;
+        stats.d16 += regs.framebuffer.framebuffer.depth_format == Pica::FramebufferRegs::DepthFormat::D16;
+        stats.stencil += state.stencil_test_enable.Value() != 0;
+        stats.stale_mask += write_depth_fb != pipeline_info.IsDepthWriteEnabled();
+        stats.cpu += !accelerate;
+        stats.color_read += needs_color_fb && !writes_z;
+        stats.color_write += needs_color_fb && writes_z;
+        stats.z_only += !needs_color_fb && writes_z;
+        stats.stencil_only += !needs_color_fb && !writes_z && writes_stencil;
+        const auto& merger = regs.framebuffer.output_merger;
+        const auto& attrs = regs.pipeline.vertex_attributes;
+        const u32 base = attrs.GetPhysicalBaseAddress();
+        const u32 vertex = base + attrs.attribute_loaders[0].data_offset.Value();
+        const u32 index = is_indexed ? base + regs.pipeline.index_array.offset.Value() : 0u;
+        const u32 count = regs.pipeline.num_vertices;
+        const RFDiag::DrawKey key{
+            regs.framebuffer.framebuffer.GetDepthBufferPhysicalAddress(), vertex, index,
+            static_cast<u32>(regs.pipeline.index_array.format.Value()), count,
+            regs.rasterizer.viewport_depth_near_plane.Value(),
+            regs.rasterizer.viewport_depth_range.Value()};
+        const bool paired = accelerate && is_indexed && writes_z && needs_color_fb &&
+                            !state.stencil_test_enable && func == Func::LessThanOrEqual && count > 6 &&
+                            RFDiag::tracker.Match(key, pica.vs_setup.GetProgramCodeHash());
+        stats.pairs += paired;
+        if (depth_from_fragcoord && regs.rasterizer.depthmap_enable ==
+                Pica::RasterizerRegs::DepthBuffering::ZBuffering &&
+            regs.framebuffer.framebuffer.depth_format != Pica::FramebufferRegs::DepthFormat::D16 &&
+            (func == Func::LessThanOrEqual || func == Func::LessThan)) {
+            bias_steps = RFDiag::BiasSteps(RFDiag::active.load(std::memory_order_relaxed),
+                                           needs_color_fb, writes_z, func == Func::LessThanOrEqual);
+            if (paired && RFDiag::Has(RFDiag::PairDepth)) {
+                bias_steps = -8;
+            }
+            stats.bias += bias_steps != 0;
+        }
+        // One bounded frame per change. Capture the guest state before any
+        // comparator override, including the actions taken if the depth test fails.
+        if (RFDiag::frames == 12 && stats.draws_sampled < 96) {
+            LOG_INFO(Frontend, "[RFDiag] draw={} vs={:016X} n={} zbuf={:08X} cmp={} zwrite={} "
+                     "rgba={:X} stencil={:08X}/{:03X} near={:06X} range={:06X} bias={} cpu={} "
+                     "vtx={:08X} idx={:08X} paired={}",
+                     ++stats.draws_sampled, pica.vs_setup.GetProgramCodeHash(),
+                     static_cast<u32>(regs.pipeline.num_vertices),
+                     regs.framebuffer.framebuffer.GetDepthBufferPhysicalAddress(),
+                     static_cast<unsigned>(func), writes_z, pipeline_info.GetFinalColorWriteMask(instance),
+                     merger.stencil_test.raw_func, merger.stencil_test.raw_op,
+                     regs.rasterizer.viewport_depth_near_plane.Value(),
+                     regs.rasterizer.viewport_depth_range.Value(), bias_steps, !accelerate,
+                     vertex, index, paired);
+        }
+        if (RFDiag::Has(RFDiag::Inclusive) && (func == Func::LessThan || func == Func::GreaterThan)) {
+            state.depth_compare_op.Assign(func == Func::LessThan ? Func::LessThanOrEqual
+                                                                : Func::GreaterThanOrEqual);
+            ++stats.adjusted;
+        }
+    }
+    // SyncDrawUniforms mirrors the unmodified PICA offset into vs_data. Rebase
+    // every draw on it, even when no register changed between two passes.
+    const float draw_offset = vs_data.depth_offset + static_cast<float>(bias_steps) / 16777215.f;
+    if (fs_data.depth_offset != draw_offset) {
+        fs_data.depth_offset = draw_offset;
+        fs_data_dirty = true;
+    }
+#endif
+    if (needs_depth_fb && (RFDiag::Has(RFDiag::Always) ||
+                           probe_mode == SwitchRenderProbe::Mode::IgnoreDepthTest)) {
         pipeline_info.state.depth_stencil.depth_compare_op.Assign(
             Pica::FramebufferRegs::CompareFunc::Always);
     }
@@ -1623,7 +1707,8 @@ bool RasterizerVulkan::Draw(bool accelerate, bool is_indexed, const VideoCore::D
         .own_pixel = own_pixel,
         .flat_tables = flat_tables,
     };
-    if (site_matches && site->has_fs && site->fs_depth_from_fragcoord == depth_from_fragcoord &&
+    if (!RFDiag::Has(RFDiag::Quantize) && site_matches && site->has_fs &&
+        site->fs_depth_from_fragcoord == depth_from_fragcoord &&
         site->fs_depth_from_viewport == depth_range.has_value() &&
         site->fs_host_scissor == host_scissor && site->fs_color_unused == color_unused &&
         site->fs_rows_from_top == rows_from_top && site->fs_own_pixel == own_pixel &&

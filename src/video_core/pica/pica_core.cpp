@@ -2,6 +2,7 @@
 // Licensed under GPLv3 or any later version
 // Refer to the LICENSE.txt file included.
 
+#include "common/switch_render_diag.h"
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -1630,7 +1631,8 @@ void PicaCore::DrawArrays(bool is_indexed) {
         // games.
 
         bool accelerate_draw =
-            Settings::values.use_hw_shader && primitive_assembler.IsEmpty() &&
+            Settings::values.use_hw_shader && !RFDiag::Has(RFDiag::CpuVertex) &&
+            primitive_assembler.IsEmpty() &&
             (Common::TraceMarkers::Experiments3() & Common::TraceMarkers::CpuVertexShading) == 0;
         const auto topology = primitive_assembler.GetTopology();
         if (topology == PipelineRegs::TriangleTopology::Shader ||

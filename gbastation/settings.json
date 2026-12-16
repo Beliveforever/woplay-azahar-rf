@@ -2423,6 +2423,18 @@
           "title": "GPU 与着色器",
           "options": [
             {
+              "key": "azahar_rf_vertex_precision",
+              "label": "顶点计算精度（重启生效）",
+              "type": "enum",
+              "default": "0",
+              "description": "自动仅对宝可梦八款正作启用精确计算。其他游戏如有模型闪烁，可手动选择精确。",
+              "choices": [
+                {"value": "0", "label": "自动"},
+                {"value": "1", "label": "标准"},
+                {"value": "2", "label": "精确"}
+              ]
+            },
+            {
               "key": "azahar_rf_simulate_3ds_gpu_timings",
               "label": "模拟 3DS GPU 时序",
               "type": "enum",

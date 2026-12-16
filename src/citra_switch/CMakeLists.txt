@@ -1,5 +1,24 @@
 enable_language(ASM)
-set(AZAHAR_SWITCH_VERSION "1.1.10")
+set(AZAHAR_SWITCH_VERSION "1.1.12")
+if (AZAHAR_WOPLAY_MODULE AND "$ENV{RF_RENDER_DIAG}" STREQUAL "1")
+    string(APPEND AZAHAR_SWITCH_VERSION "-diag.4")
+    add_compile_definitions(RF_RENDER_DIAGNOSTIC=1)
+    set_property(SOURCE
+        "${PROJECT_SOURCE_DIR}/src/video_core/renderer_vulkan/vk_shader_disk_cache.cpp"
+        "${PROJECT_SOURCE_DIR}/src/video_core/shader/generator/spv_fs_shader_gen.cpp"
+        "${PROJECT_SOURCE_DIR}/src/video_core/shader/generator/glsl_fs_shader_gen.cpp"
+        "${PROJECT_SOURCE_DIR}/src/video_core/gpu.cpp"
+        "${PROJECT_SOURCE_DIR}/src/video_core/frame_liveness.cpp"
+        "${PROJECT_SOURCE_DIR}/src/video_core/pica/pica_core.cpp"
+        "${PROJECT_SOURCE_DIR}/src/video_core/pica/list_repeat.cpp"
+        "${PROJECT_SOURCE_DIR}/src/video_core/work_rules/repeated_eye_rule.cpp"
+        "${PROJECT_SOURCE_DIR}/src/video_core/work_rules/repeated_run_rule.cpp"
+        "${PROJECT_SOURCE_DIR}/src/video_core/work_rules/twin_pass_rule.cpp"
+        "${PROJECT_SOURCE_DIR}/src/video_core/renderer_vulkan/vk_rasterizer.cpp"
+        "${PROJECT_SOURCE_DIR}/src/video_core/renderer_vulkan/vk_rasterizer_list_results.cpp"
+        "${PROJECT_SOURCE_DIR}/src/video_core/renderer_vulkan/vk_render_manager.cpp"
+        TARGET_DIRECTORY video_core APPEND PROPERTY COMPILE_DEFINITIONS RF_RENDER_DIAGNOSTIC=1)
+endif()
 option(AZAHAR_WOPLAY_MODULE "Build the WoPlay Switch session host" OFF)
 
 add_executable(citra_switch

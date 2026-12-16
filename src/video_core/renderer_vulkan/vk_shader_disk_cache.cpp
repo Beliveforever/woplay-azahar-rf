@@ -2,6 +2,8 @@
 // Licensed under GPLv3 or any later version
 // Refer to the LICENSE.txt file included.
 
+#include "common/switch_render_diag.h"
+#include "common/switch_vertex_precision.h"
 #include "common/common_paths.h"
 #include "common/file_util.h"
 #include "common/hash.h"
@@ -43,6 +45,18 @@ namespace Vulkan {
 
 using namespace Pica::Shader::Generator;
 using namespace Pica::Shader;
+
+ShaderDiskCache::ShaderDiskCache(PipelineCache& parent_, u64 title_id_)
+    : parent(parent_), title_id(title_id_),
+#if defined(__SWITCH__) && !defined(RF_RENDER_DIAGNOSTIC)
+      strict_spirv_vertex(SwitchVertex::UsePrecise(SwitchVertex::requested, title_id_)) {
+    LOG_INFO(Render_Vulkan, "Switch vertex math: title={:016X} mode={} ordered_spirv={} disk_cache={}",
+             title_id, static_cast<int>(SwitchVertex::requested), strict_spirv_vertex,
+             parent.DiskCacheEnabled(title_id));
+}
+#else
+      strict_spirv_vertex(false) {}
+#endif
 
 static VideoCore::DiskResourceLoadCallback MakeThrottledCallback(
     VideoCore::DiskResourceLoadCallback original) {
@@ -106,12 +120,19 @@ std::optional<std::pair<u64, Shader* const>> ShaderDiskCache::UseProgrammableVer
     auto config_hash = config.Hash();
 
     // Experimental variants get their own in-memory entries and never reach the disk cache.
-    const u32 variant = Common::TraceMarkers::Experiments() & Common::TraceMarkers::DumpShaders;
+    const bool strict_probe = RFDiag::Has(RFDiag::StrictVertex);
+    const bool strict_vertex = strict_spirv_vertex || strict_probe;
+    const bool glsl_vertex = RFDiag::Has(RFDiag::GlslVertex);
+    // P requires the direct vertex generator. Leave the fragment and geometry stages alone.
+    const bool direct_vertex = strict_vertex || (!glsl_vertex && parent.profile.vk_use_spirv_generator);
+    const u32 variant = (Common::TraceMarkers::Experiments() & Common::TraceMarkers::DumpShaders) |
+                        (strict_probe ? RFDiag::StrictVertex : 0u) |
+                        (glsl_vertex ? RFDiag::GlslVertex : 0u);
     if (variant != 0) {
         config_hash = Common::HashCombine(config_hash, u64{variant});
     }
 
-    if (in_background && !parent.profile.vk_use_spirv_generator &&
+    if (in_background && !direct_vertex &&
         (Common::TraceMarkers::Experiments5() & Common::TraceMarkers::VertexSourcesWhileDrawing) ==
             0) {
         if (const auto known = programmable_vertex_map.find(config_hash);
@@ -157,11 +178,11 @@ std::optional<std::pair<u64, Shader* const>> ShaderDiskCache::UseProgrammableVer
         program_copy->UpdateProgramCode(setup.GetProgramCode(), setup.GetBiggestProgramSize());
         program_copy->UpdateSwizzleData(setup.GetSwizzleData(), setup.GetBiggestSwizzleSize());
         const ExtraVSConfig extra_config = parent.CalcExtraConfig(config);
-        const bool use_spirv = parent.profile.vk_use_spirv_generator;
+        const bool use_spirv = direct_vertex;
         const vk::Device device = parent.instance.GetDevice();
         parent.shader_workers.QueueWork([this, generation = std::move(generation),
                                          program_copy = std::move(program_copy), config,
-                                         extra_config, config_hash, variant, use_spirv, device,
+                                         extra_config, config_hash, variant, use_spirv, strict_vertex, device,
                                          queued = ShaderTiming::Clock::now()] {
             PlaceBuildWorker(true);
             CITRA_HITCH_SCOPE(ShaderCompile);
@@ -171,7 +192,7 @@ std::optional<std::pair<u64, Shader* const>> ShaderDiskCache::UseProgrammableVer
             [[maybe_unused]] const auto generate_start = ShaderTiming::Clock::now();
             if (use_spirv) {
                 CITRA_TRACE_SCOPE("Vulkan::GenerateVS");
-                direct_spirv = SPIRV::GenerateVertexShader(*program_copy, config, extra_config);
+                direct_spirv = SPIRV::GenerateVertexShader(*program_copy, config, extra_config, strict_vertex);
                 if (direct_spirv.empty()) {
                     LOG_ERROR(Render_Vulkan, "Failed to retrieve programmable vertex shader");
                     generation->state.store(VertexGeneration::Failed, std::memory_order_release);
@@ -269,14 +290,14 @@ std::optional<std::pair<u64, Shader* const>> ShaderDiskCache::UseProgrammableVer
         LOG_NEW_OBJECT(Render_Vulkan, "New VS config {:016X}", config_hash);
 
         ExtraVSConfig extra_config = parent.CalcExtraConfig(config);
-        const bool use_spirv = parent.profile.vk_use_spirv_generator;
+        const bool use_spirv = direct_vertex;
 
         [[maybe_unused]] const auto generate_start = ShaderTiming::Clock::now();
         Common::HashableString program;
         std::vector<u32> direct_spirv;
         u64 spirv_id{};
         if (use_spirv) {
-            direct_spirv = SPIRV::GenerateVertexShader(setup, config, extra_config);
+            direct_spirv = SPIRV::GenerateVertexShader(setup, config, extra_config, strict_vertex);
             LOG_SHADER_TIMING("VS generated as SPIR-V: {:.2f} ms on the emulation thread, {} words",
                               ShaderTiming::MsSince(generate_start), direct_spirv.size());
             if (direct_spirv.empty()) {
@@ -491,6 +512,13 @@ std::optional<std::pair<u64, Shader* const>> ShaderDiskCache::UseFragmentShader(
     if (color_unused) {
         fs_config.KeepDepthOnly();
     }
+#ifdef RF_RENDER_DIAGNOSTIC
+    if (depth_from_fragcoord && RFDiag::Has(RFDiag::Quantize)) {
+        fs_config.framebuffer.raw |=
+            regs.framebuffer.framebuffer.depth_format == Pica::FramebufferRegs::DepthFormat::D16
+                ? RFDiag::Quantized16 : RFDiag::Quantized24;
+    }
+#endif
     auto fs_config_hash = fs_config.Hash();
 
     // Experimental variants get their own in-memory entries and never reach the disk cache.
@@ -563,6 +591,9 @@ std::optional<std::pair<u64, Shader* const>> ShaderDiskCache::UseFragmentShader(
             }
 #endif
 
+#ifdef RF_RENDER_DIAGNOSTIC
+            if (RFDiag::DepthSteps(fs_config.framebuffer.raw)) return;
+#endif
             if (user.IsCacheable() && variant == 0 && !full_combiners) {
                 // Only cache to disk if the user config is cacheable
                 AppendFSSPIRV(fs_cache, spirv, fs_config_hash);
@@ -720,6 +751,16 @@ void ShaderDiskCache::WaitLoadCachedPipelines() {
         pipeline->WaitDone();
     }
     loaded_cached_pipelines.clear();
+}
+
+ShaderDiskCache::SourceFileCacheVersionHash ShaderDiskCache::GetVertexSourceHash() const {
+    auto hash = GetSourceFileCacheVersionHash();
+    // The source digest alone is identical between diagnostic and regular builds.
+    // Tag the VS header only, so old programs can be regenerated from PICA code.
+    if (strict_spirv_vertex) {
+        hash.back() ^= 0x80;
+    }
+    return hash;
 }
 
 ShaderDiskCache::SourceFileCacheVersionHash ShaderDiskCache::GetSourceFileCacheVersionHash() {
@@ -1081,7 +1122,7 @@ bool ShaderDiskCache::RecreateCache(CacheFile& file, CacheFileType type) {
         .file_version = FileInfoEntry::CACHE_FILE_VERSION,
         .config_struct_hash = get_hash(type),
         .file_type = type,
-        .source_hash = GetSourceFileCacheVersionHash(),
+        .source_hash = type == CacheFileType::VS_CACHE ? GetVertexSourceHash() : GetSourceFileCacheVersionHash(),
         .build_name = build_name,
         .profile = parent.profile,
     };
@@ -1137,7 +1178,7 @@ bool ShaderDiskCache::InitVSCache(const std::atomic_bool& stop_loading,
         return false;
     }
 
-    if (file_info->source_hash != GetSourceFileCacheVersionHash()) {
+    if (file_info->source_hash != GetVertexSourceHash()) {
         LOG_INFO(Render_Vulkan, "Cache contains old vertex program, cache needs regeneration.");
         regenerate_file = std::make_unique<CacheFile>(GetVSFile(title_id, true));
     }
@@ -1373,14 +1414,14 @@ bool ShaderDiskCache::InitVSCache(const std::atomic_bool& stop_loading,
                 }
 
                 ExtraVSConfig extra_config = parent.CalcExtraConfig(config);
-                const bool use_spirv = parent.profile.vk_use_spirv_generator;
+                const bool use_spirv = strict_spirv_vertex || parent.profile.vk_use_spirv_generator;
 
                 Common::HashableString program_glsl;
                 std::vector<u32> direct_spirv;
                 u64 spirv_id{};
                 if (use_spirv) {
-                    direct_spirv =
-                        SPIRV::GenerateVertexShader(*shader_setup, config, extra_config);
+                    direct_spirv = SPIRV::GenerateVertexShader(*shader_setup, config, extra_config,
+                                                              strict_spirv_vertex);
                     if (direct_spirv.empty()) {
                         LOG_ERROR(Render_Vulkan, "Failed to retrieve programmable vertex shader");
                         programmable_vertex_map.erase(iter_config);

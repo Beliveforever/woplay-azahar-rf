@@ -5,6 +5,7 @@
 // Captured command-list result images (capture, restore, retirement, and verification) for
 // RasterizerVulkan.
 
+#include "common/switch_render_diag.h"
 #include <algorithm>
 #include <cstring>
 #include <string_view>
@@ -17,7 +18,7 @@
 namespace Vulkan {
 
 bool RasterizerVulkan::KeepsListResults() const {
-    return true;
+    return !RFDiag::Has(RFDiag::NoList);
 }
 
 void RasterizerVulkan::RetireListImage(std::unique_ptr<Surface>& image) {
@@ -297,6 +298,9 @@ bool RasterizerVulkan::RestoreListResult(u32 slot, const Common::Rectangle<s32>&
     // The area counts as drawn to, as it would after the draws
     fb_helper.SetDrawRect(rect);
     fb_helper.SetWrittenAttachments(true, depth);
+#ifdef RF_RENDER_DIAGNOSTIC
+    ++RFDiag::restored;
+#endif
     CITRA_FRAME_DUMP("  vk list result put back: {}x{} at {},{}", rect.GetWidth(), rect.GetHeight(),
                      rect.left, rect.bottom);
     return true;

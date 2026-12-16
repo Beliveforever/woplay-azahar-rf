@@ -259,11 +259,33 @@ class VertexModule : public Sirit::Module {
 public:
     VertexModule(const std::set<Subroutine>& subroutines_, const ProgramCode& program_code_,
                  const SwizzleData& swizzle_data_, const PicaVSConfig& config_,
-                 const ExtraVSConfig& extra_)
+                 const ExtraVSConfig& extra_, bool strict_math_)
         : Sirit::Module{SPIRV_VERSION_1_3}, subroutines{subroutines_}, program_code{program_code_},
           swizzle_data{swizzle_data_}, config{config_}, extra{extra_},
           known_bools{config_.state.bool_uniform_mask, config_.state.bool_uniform_values},
-          sanitize_mul{extra_.sanitize_mul != 0}, wide{config_.state.wide_top_screen != 0} {}
+          sanitize_mul{extra_.sanitize_mul != 0}, wide{config_.state.wide_top_screen != 0},
+          strict_math{strict_math_} {}
+
+    Id Arithmetic(Id result) {
+        if (strict_math) {
+            Decorate(result, spv::Decoration::NoContraction);
+        }
+        return result;
+    }
+
+    // Use the interpreter's left-to-right accumulation for separate programs
+    // that project the same mesh. OpDot leaves the reduction order unspecified.
+    Id OrderedDot(Id lhs, Id rhs, u32 lanes) {
+        const Id products = sanitize_mul
+                                ? OpFunctionCall(vec4_id, sanitize_mul_func_id, lhs, rhs)
+                                : Arithmetic(OpFMul(vec4_id, lhs, rhs));
+        Id result = OpCompositeExtract(f32_id, products, 0u);
+        for (u32 component = 1; component < lanes; ++component) {
+            const Id term = OpCompositeExtract(f32_id, products, component);
+            result = Arithmetic(OpFAdd(f32_id, result, term));
+        }
+        return result;
+    }
 
     void Generate() {
         AnalyzeUsage();
@@ -755,7 +777,7 @@ private:
             const Id lhs = OpFunctionParameter(vec4_id);
             const Id rhs = OpFunctionParameter(vec4_id);
             AddLabel(OpLabel());
-            const Id product = OpFMul(vec4_id, lhs, rhs);
+            const Id product = Arithmetic(OpFMul(vec4_id, lhs, rhs));
             const Id zero4 = ConstVec4(0.f, 0.f, 0.f, 0.f);
             const Id s1 = OpSelect(vec4_id, OpIsNan(bvec4_id, rhs), product, zero4);
             const Id s2 = OpSelect(vec4_id, OpIsNan(bvec4_id, lhs), product, s1);
@@ -1017,14 +1039,14 @@ private:
             switch (eff) {
             case OpCode::Id::ADD: {
                 const Id src2 = load_src2();
-                StoreDestVec4(swizzle, dest_ptr, out_storage, OpFAdd(vec4_id, src1, src2), false);
+                StoreDestVec4(swizzle, dest_ptr, out_storage, Arithmetic(OpFAdd(vec4_id, src1, src2)), false);
                 break;
             }
             case OpCode::Id::MUL: {
                 const Id src2 = load_src2();
                 const Id res = sanitize_mul
                                    ? OpFunctionCall(vec4_id, sanitize_mul_func_id, src1, src2)
-                                   : OpFMul(vec4_id, src1, src2);
+                                   : Arithmetic(OpFMul(vec4_id, src1, src2));
                 StoreDestVec4(swizzle, dest_ptr, out_storage, res, false);
                 break;
             }
@@ -1053,7 +1075,9 @@ private:
             case OpCode::Id::DP3: {
                 const Id src2 = load_src2();
                 Id dot;
-                if (sanitize_mul) {
+                if (strict_math) {
+                    dot = OrderedDot(src1, src2, 3u);
+                } else if (sanitize_mul) {
                     const Id prod = OpFunctionCall(vec4_id, sanitize_mul_func_id, src1, src2);
                     const Id p3 = OpVectorShuffle(vec3_id, prod, prod, 0u, 1u, 2u);
                     dot = OpDot(f32_id, p3,
@@ -1075,7 +1099,9 @@ private:
                                   ? OpCompositeInsert(vec4_id, ConstF32(1.f), src1, 3u)
                                   : src1;
                 Id dot;
-                if (sanitize_mul) {
+                if (strict_math) {
+                    dot = OrderedDot(s1, src2, 4u);
+                } else if (sanitize_mul) {
                     const Id prod = OpFunctionCall(vec4_id, sanitize_mul_func_id, s1, src2);
                     dot = OpDot(f32_id, prod, ConstVec4(1.f, 1.f, 1.f, 1.f));
                 } else {
@@ -1238,8 +1264,8 @@ private:
             bool out_storage = false;
             const Id dest_ptr = MadDestRegPtr(instr.mad.dest.Value(), out_storage);
             const Id prod = sanitize_mul ? OpFunctionCall(vec4_id, sanitize_mul_func_id, s1, s2)
-                                         : OpFMul(vec4_id, s1, s2);
-            StoreDestVec4(swizzle, dest_ptr, out_storage, OpFAdd(vec4_id, prod, s3), false);
+                                         : Arithmetic(OpFMul(vec4_id, s1, s2));
+            StoreDestVec4(swizzle, dest_ptr, out_storage, Arithmetic(OpFAdd(vec4_id, prod, s3)), false);
             break;
         }
 
@@ -1926,6 +1952,7 @@ private:
     const KnownBools known_bools;
     const bool sanitize_mul;
     const bool wide;
+    const bool strict_math;
 
     std::unordered_map<u64, SubroutineInfo> sub_infos;
     std::array<bool, 16> used_inputs{};
@@ -2000,14 +2027,14 @@ private:
 } // namespace
 
 std::vector<u32> GenerateVertexShader(const Pica::ShaderSetup& setup, const PicaVSConfig& config,
-                                      const ExtraVSConfig& extra) {
+                                      const ExtraVSConfig& extra, bool strict_math) {
     try {
         const auto subroutines =
             ControlFlowAnalyzer(setup.GetProgramCode(), config.state.main_offset,
                                 {config.state.bool_uniform_mask, config.state.bool_uniform_values})
                 .MoveSubroutines();
         VertexModule module{subroutines, setup.GetProgramCode(), setup.GetSwizzleData(), config,
-                            extra};
+                            extra, strict_math};
         module.Generate();
         return module.Assemble();
     } catch (const DecompileFail& exception) {

@@ -16,6 +16,7 @@
 #include "common/swap.h"
 #include "common/zstd_compression.h"
 #ifdef __SWITCH__
+#include "common/switch_state_revision.h"
 #include "common/switch_state_stream.h"
 #endif
 #include "core/core.h"
@@ -25,6 +26,16 @@
 #include "network/network.h"
 
 namespace Core {
+
+#ifdef __SWITCH__
+static constexpr auto StateRevision = Common::SwitchState::Revision;
+static constexpr auto StateCompatible = Common::SwitchState::CanRead;
+#else
+static const auto StateRevision = Common::g_scm_rev;
+static bool StateCompatible(std::string_view revision) {
+    return revision == Common::g_scm_rev;
+}
+#endif
 
 #pragma pack(push, 1)
 struct CSTHeader {
@@ -74,12 +85,13 @@ static bool ValidateSaveState(const CSTHeader& header, SaveStateInfo& info, u64 
     const std::string build_version =
         header.zero_2 == 0 ? reinterpret_cast<const char*>(header.build_version.data()) : "";
 
-    if (revision == Common::g_scm_rev) {
+    if (StateCompatible(revision)) {
         info.status = SaveStateInfo::ValidationStatus::OK;
     } else {
         info.build_name = build_name;
         info.build_version = build_version;
 
+#ifndef __SWITCH__
         const std::string_view current_build_version{Common::g_build_version};
         // Pre-fix System::SaveState() left header.build_version zeroed (empty), so treat an empty
         // build_version as compatible with untagged dev builds ("0").
@@ -87,6 +99,9 @@ static bool ValidateSaveState(const CSTHeader& header, SaveStateInfo& info, u64 
                                    (info.build_version.empty() && current_build_version == "0");
         info.status = build_matches ? SaveStateInfo::ValidationStatus::RevisionMismatch
                                     : SaveStateInfo::ValidationStatus::BuildMismatch;
+#else
+        info.status = SaveStateInfo::ValidationStatus::BuildMismatch;
+#endif
     }
     return true;
 }
@@ -193,7 +208,7 @@ void System::SaveState(u32 slot) const {
     header.filetype = header_magic_bytes;
     header.program_id = title_id;
     std::string rev_bytes;
-    CryptoPP::StringSource ss(Common::g_scm_rev, true,
+    CryptoPP::StringSource ss(StateRevision, true,
                               new CryptoPP::HexDecoder(new CryptoPP::StringSink(rev_bytes)));
     std::memcpy(header.revision.data(), rev_bytes.data(), sizeof(header.revision));
     header.time = std::chrono::duration_cast<std::chrono::seconds>(
@@ -324,7 +339,7 @@ std::vector<u8> System::SaveStateBuffer() const {
     header.filetype = header_magic_bytes;
     header.program_id = title_id;
     std::string rev_bytes;
-    CryptoPP::StringSource ss(Common::g_scm_rev, true,
+    CryptoPP::StringSource ss(StateRevision, true,
                               new CryptoPP::HexDecoder(new CryptoPP::StringSink(rev_bytes)));
     if (rev_bytes.size() != header.revision.size())
         throw std::runtime_error("Missing core build revision for state header");
@@ -382,13 +397,17 @@ bool System::LoadStateBuffer(std::vector<u8> buffer) {
         return false;
     }
     std::string revision = fmt::format("{:02x}", fmt::join(header.revision, ""));
-    if (revision != Common::g_scm_rev) {
+    if (!StateCompatible(revision)) {
         LOG_ERROR(Core,
                   "Save state file created from a different revision (core: {}, savestate: {})",
-                  Common::g_scm_rev, revision);
+                  StateRevision, revision);
         return false;
     }
 
+#ifdef __SWITCH__
+    LOG_INFO(Frontend, "CST title={:016X} revision={} format={} compressed={} bytes",
+             title_id, revision, StateRevision, buffer.size() - sizeof(CSTHeader));
+#endif
     const std::span<const u8> compressed{buffer.data() + sizeof(CSTHeader),
                                          buffer.size() - sizeof(CSTHeader)};
     constexpr std::array<u8, 4> zstd_magic{0x28, 0xB5, 0x2F, 0xFD};

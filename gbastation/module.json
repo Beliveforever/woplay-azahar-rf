@@ -1,8 +1,8 @@
 {
   "id": "azahar-rf",
   "name": "Azahar-RF",
-  "version": "1.1.10",
-  "stateRevision": "b36570a5ad88ab60a60714a3f1634e0df85a6371",
+  "version": "1.1.12",
+  "stateRevision": "ba7d99ecc9beca28d8d2a9350b6e56cccce67956",
   "nro": "woplay-azahar-rf.nro",
   "settings": "../../config/cores/azahar-rf/settings.json",
   "system_dir": "azahar-rf",
