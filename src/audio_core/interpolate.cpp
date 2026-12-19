@@ -13,6 +13,25 @@ namespace AudioCore::AudioInterp {
 constexpr u64 scale_factor = 1 << 24;
 constexpr u64 scale_mask = scale_factor - 1;
 
+static u64 StepSize(float rate) {
+    return static_cast<u64>(rate * scale_factor);
+}
+
+std::size_t InputSamplesForFrame(const State& state, float rate, u32 available) {
+    // Two history samples precede the input. The third argument of the last step
+    // therefore reads the sample at floor(last_position) in the original buffer.
+    const u64 end = static_cast<u64>(available) * scale_factor;
+    if (state.fposition >= end || !(rate > 0 && rate < static_cast<float>(available))) {
+        return available;
+    }
+    const u64 step = StepSize(rate);
+    constexpr auto steps = samples_per_frame - 1;
+    if (step > (end - state.fposition - 1) / steps) {
+        return available;
+    }
+    return 1 + (state.fposition + steps * step) / scale_factor;
+}
+
 /// Here we step over the input in steps of rate, until we consume all of the input.
 /// Three adjacent samples are passed to fn each step.
 template <typename Function>
@@ -25,7 +44,7 @@ static void StepOverSamples(State& state, StereoBuffer16& input, float rate, Ste
 
     input.insert(input.begin(), {state.xn2, state.xn1});
 
-    const u64 step_size = static_cast<u64>(rate * scale_factor);
+    const u64 step_size = StepSize(rate);
     u64 fposition = state.fposition;
     std::size_t inputi = 0;
 

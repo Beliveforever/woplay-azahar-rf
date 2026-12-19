@@ -22,6 +22,9 @@ struct State {
     u64 fposition = 0;
 };
 
+/// Input prefix that the next full output frame can read, including interpolation lookahead.
+std::size_t InputSamplesForFrame(const State& state, float rate, u32 available);
+
 /**
  * No interpolation. This is equivalent to a zero-order hold. There is a two-sample predelay.
  * @param state Interpolation state.
