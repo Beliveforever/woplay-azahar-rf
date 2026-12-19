@@ -612,7 +612,7 @@ AppLoader::LoaderFileInfo AppLoader_NCCH::GetLoaderFileInfo() {
     title_info->tid = base_ncch.ncch_header.program_id;
     title_info->version = base_ncch.ncch_header.version;
     title_info->size =
-        base_ncch.ncch_header.content_size * base_ncch.ncch_header.GetContentUnitSize();
+        static_cast<u64>(base_ncch.ncch_header.content_size) * base_ncch.ncch_header.GetContentUnitSize();
     title_info->unused = title_info->type = 0;
     info.default_metadata.emplace("titleinfo", title_info_vec);
 

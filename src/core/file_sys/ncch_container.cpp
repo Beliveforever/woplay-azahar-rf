@@ -2,7 +2,9 @@
 // Licensed under GPLv3 or any later version
 // Refer to the LICENSE.txt file included.
 
+#include <algorithm>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <span>
 #include <sstream>
@@ -33,7 +35,8 @@ SERIALIZE_EXPORT_IMPL(FileSys::SwitchNcchReader)
 namespace FileSys {
 
 static const int kMaxSections = 8;   ///< Maximum number of sections (files) in an ExeFs
-static const int kBlockSize = 0x200; ///< Size of ExeFS blocks (in bytes)
+// The on-disk counts are 32-bit media units, not byte lengths.
+static constexpr u64 kBlockSize = 0x200;
 
 u64 GetModId(u64 program_id) {
     constexpr u64 UPDATE_MASK = 0x0000000e'00000000;
@@ -291,8 +294,12 @@ Loader::ResultStatus NCCHContainer::LoadHeader() {
             ASSERT(FileUtil::MakeMagic('N', 'C', 'S', 'D') == ncsd_header.magic);
             ASSERT(partition < 8);
 
-            size_t ncch_offset = ncsd_header.partitions[partition].offset * kBlockSize;
-            size_t ncch_size = ncsd_header.partitions[partition].size * kBlockSize;
+            const u64 ncch_offset = ncsd_header.partitions[partition].offset * kBlockSize;
+            const u64 ncch_size = ncsd_header.partitions[partition].size * kBlockSize;
+            if (ncch_offset > std::numeric_limits<std::size_t>::max() ||
+                ncch_size > std::numeric_limits<std::size_t>::max() - ncch_offset) {
+                return Loader::ResultStatus::ErrorInvalidFormat;
+            }
 
             file = std::make_unique<FileUtil::SubIOFile>(std::move(file), ncch_offset, ncch_size);
 
@@ -332,7 +339,7 @@ Loader::ResultStatus NCCHContainer::Load() {
     if (!file)
         return Loader::ResultStatus::Error;
 
-    int block_size = kBlockSize;
+    u64 block_size = kBlockSize;
 
     if (file->IsOpen()) {
 
@@ -427,8 +434,8 @@ Loader::ResultStatus NCCHContainer::Load() {
 
         // DLC can have an ExeFS and a RomFS but no extended header
         if (ncch_header.exefs_size) {
-            u32 exefs_offset = ncch_header.exefs_offset * block_size;
-            u32 exefs_size = ncch_header.exefs_size * block_size;
+            const u64 exefs_offset = ncch_header.exefs_offset * block_size;
+            const u64 exefs_size = ncch_header.exefs_size * block_size;
 
             LOG_DEBUG(Service_FS, "ExeFS offset:                0x{:08X}", exefs_offset);
             LOG_DEBUG(Service_FS, "ExeFS size:                  0x{:08X}", exefs_size);
@@ -494,7 +501,7 @@ Loader::ResultStatus NCCHContainer::LoadSectionExeFS(const char* name, std::vect
     if (result != Loader::ResultStatus::Success)
         return result;
 
-    int block_size = is_proto ? 1 : kBlockSize;
+    const u64 block_size = is_proto ? 1 : kBlockSize;
 
     // Proto has a different exefs format
     if (std::strcmp(name, ".code") == 0 && is_proto) {
@@ -767,7 +774,7 @@ Loader::ResultStatus NCCHContainer::ReadRomFS(std::shared_ptr<RomFSReader>& romf
     if (result != Loader::ResultStatus::Success)
         return result;
 
-    int block_size = is_proto ? 1 : kBlockSize;
+    const u64 block_size = is_proto ? 1 : kBlockSize;
 
     if (ReadOverrideRomFS(romfs_file) == Loader::ResultStatus::Success)
         return Loader::ResultStatus::Success;
@@ -780,14 +787,25 @@ Loader::ResultStatus NCCHContainer::ReadRomFS(std::shared_ptr<RomFSReader>& romf
     if (!file || !file->IsOpen())
         return Loader::ResultStatus::Error;
 
-    u32 romfs_offset = (ncch_header.romfs_offset * block_size) + 0x1000;
-    u32 romfs_size = (ncch_header.romfs_size * block_size) - 0x1000;
+    constexpr u64 header_size = 0x1000;
+    const u64 start = ncch_header.romfs_offset * block_size;
+    const u64 bytes = ncch_header.romfs_size * block_size;
+    const u64 capacity = std::min<u64>(file->GetSize(), std::numeric_limits<std::size_t>::max());
+    if (bytes < header_size || start > capacity || bytes > capacity - start) {
+        LOG_ERROR(Service_FS, "Invalid RomFS range: offset={} bytes={} capacity={}", start, bytes,
+                  capacity);
+        return Loader::ResultStatus::Error;
+    }
+    const u64 romfs_offset = start + header_size;
+    const u64 romfs_size = bytes - header_size;
 
     LOG_DEBUG(Service_FS, "RomFS offset:           0x{:08X}", romfs_offset);
     LOG_DEBUG(Service_FS, "RomFS size:             0x{:08X}", romfs_size);
 
-    if (file->GetSize() < romfs_offset + romfs_size)
-        return Loader::ResultStatus::Error;
+    if (start + bytes > std::numeric_limits<u32>::max()) {
+        LOG_INFO(Frontend, "Large RomFS: offset={} size={} partition={}", romfs_offset,
+                 romfs_size, capacity);
+    }
 
     // We reopen the file, to allow its position to be independent from file's
     std::unique_ptr<FileUtil::IOFileBase> romfs_file_inner;

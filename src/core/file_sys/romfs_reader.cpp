@@ -19,7 +19,10 @@ SERIALIZE_EXPORT_IMPL(FileSys::DirectRomFSReader)
 namespace FileSys {
 
 std::size_t DirectRomFSReader::ReadFile(std::size_t offset, std::size_t length, u8* buffer) {
-    length = std::min(length, GetSize() - offset);
+    const auto size = GetSize();
+    if (offset >= size)
+        return 0;
+    length = std::min(length, size - offset);
     if (length == 0)
         return 0; // Crypto++ does not like zero size buffer
 

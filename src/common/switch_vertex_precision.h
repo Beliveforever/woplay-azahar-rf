@@ -23,6 +23,7 @@ constexpr bool UsePrecise(Precision mode, std::uint64_t title) {
     case 0x0004000000175E00ULL: // Moon
     case 0x00040000001B5000ULL: // Ultra Sun
     case 0x00040000001B5100ULL: // Ultra Moon
+    case 0x2019101320210614ULL: // Time Sun / Sky Moon 5.0 (Ultra Sun mod)
         return true;
     default:
         return false;
