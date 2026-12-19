@@ -9,7 +9,8 @@
   "hostSessionVersion": 1,
   "switchReturnVersion": 1,
   "profileStorageVersion": 1,
-  "userStorageVersion": 1,
+  "storagePathsVersion": 1,
+  "playSessionVersion": 1,
   "stateExtensions": [
     ".cst"
   ],
