@@ -13,6 +13,8 @@
 #include "common/common_types.h"
 #include "common/trace_markers.h"
 #include "core/hle/service/gsp/gsp_interrupt.h"
+#include "video_core/heuristics/blur_target_policy.h"
+#include "video_core/heuristics/subpixel_cull_policy.h"
 #include "video_core/pica/cover_cache.h"
 #include "video_core/pica/dirty_regs.h"
 #include "video_core/pica/geometry_pipeline.h"
@@ -273,7 +275,7 @@ private:
     /// Geometry cover & texture/colour/depth probes (draw_facts.cpp).
     bool CoversViewport(bool is_indexed, bool* exactly = nullptr);
     bool MeshCoversViewport(bool is_indexed, bool* exactly);
-    bool LargeMeshCoversPixels(bool is_indexed, u64 state);
+    bool LargeMeshCoversPixels(bool is_indexed, u64 state, bool* exact_edges = nullptr);
     template <typename Sink>
     bool ForDrawnTriangles(bool is_indexed, u32 most_vertices, f32& width, f32& height,
                            Sink&& sink);
@@ -284,7 +286,10 @@ private:
     std::optional<std::array<u8, 4>> VertexColourOfDraw(bool is_indexed);
     std::optional<float> VertexDepthOfDraw(bool is_indexed);
     u32 TexelStepUnitsOfDraw(bool is_indexed);
+    u32 MultiDrawTexelStepUnits(bool is_indexed);
+    VideoCore::SubpixelCullPolicy::Decision SubpixelCullFlatDraw(bool is_indexed);
     u32 OwnPixelUnitsOfDraw(bool is_indexed);
+    VideoCore::BlurTapDetector blur_tap_detector;
     bool TexelBoundsOfDraw(bool is_indexed, VideoCore::DrawTexelBounds& bounds);
     bool SmallDrawOutputHash(bool is_indexed, u64& hash);
 
@@ -576,6 +581,7 @@ public:
     void ResetHeuristics(bool reset_wide = false) {
         ForgetListRepeats();
         program_analysis.Reset();
+        blur_tap_detector.Reset();
         if (reset_wide) {
             wide_screen.Reset();
         }
