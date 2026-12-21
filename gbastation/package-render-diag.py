@@ -66,7 +66,7 @@ def diagnostic_tab():
 
 def package():
     repo = Path(__file__).resolve().parents[1]
-    packer = repo.parent / "GBAStationEX/tools/cores/native/package.py"
+    packer = repo / "woplay-sdk/tools/cores/native/package.py"
     build = Path(os.environ.get("BUILD_DIR", repo / "build/switch-render-diag"))
     binary = build / "src/citra_switch/woplay-azahar-rf.nro"
     data = binary.read_bytes()

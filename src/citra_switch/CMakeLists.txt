@@ -59,7 +59,7 @@ if (AZAHAR_WOPLAY_MODULE)
     if (NOT ENABLE_VULKAN)
         message(FATAL_ERROR "The Azahar-RF WoPlay module requires Vulkan")
     endif()
-    set(native "${PROJECT_SOURCE_DIR}/../GBAStationEX/tools/cores/native")
+    set(native "${PROJECT_SOURCE_DIR}/woplay-sdk/tools/cores/native")
     include("${native}/switch_session.cmake")
     target_include_directories(citra_switch PRIVATE "${native}/../../../modules/common/include")
     woplay_link_switch_session(citra_switch PRIVATE)
@@ -71,11 +71,11 @@ if (AZAHAR_WOPLAY_MODULE)
     set_source_files_properties(woplay_menu.cpp woplay_lan.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
     # Share the same Slang parser and multi-pass implementation as WoPlay SFC.
     # Keep its raw Vulkan prototypes out of RF's Vulkan-Hpp translation units.
-    set(tico "${PROJECT_SOURCE_DIR}/../woplay-snes9x/tico")
-    add_library(rf_slang STATIC woplay_effects.cpp
+    set(tico "${PROJECT_SOURCE_DIR}/woplay-sdk/graphics/tico")
+    add_library(rf_slang STATIC "${PROJECT_SOURCE_DIR}/woplay-sdk/graphics/effects/woplay_effects.cpp"
         "${tico}/TicoShaderChain.cpp" "${tico}/TicoSlang.cpp"
-        "${tico}/deps/SPIRV-Reflect/spirv_reflect.c")
-    target_include_directories(rf_slang PRIVATE "${tico}" "${tico}/../libretro" "${tico}/deps/SPIRV-Reflect"
+        "${PROJECT_SOURCE_DIR}/woplay-sdk/host/tico/deps/SPIRV-Reflect/spirv_reflect.c")
+    target_include_directories(rf_slang PRIVATE "${tico}" "${tico}/../libretro" "${PROJECT_SOURCE_DIR}/woplay-sdk/host/tico/deps/SPIRV-Reflect"
         "${native}" "${native}/../../../third_party/imgui" "${native}/../../../third_party/json/include")
     target_compile_definitions(rf_slang PRIVATE DISABLE_LOGGING TICO_STB_IMAGE_WRITE_EXTERNAL TICO_FIXED_QUAD_MVP
         TICO_SHADER_CACHE_DIR="sdmc:/WoPlay/system/azahar-rf/cache/slang/")
@@ -102,7 +102,7 @@ if (ENABLE_VULKAN)
     target_link_libraries(citra_switch PRIVATE nxvk vulkan-headers tsl::robin_map)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     execute_process(COMMAND "${Python3_EXECUTABLE}"
-        "${PROJECT_SOURCE_DIR}/../GBAStationEX/tools/cores/native/nvk_entrypoints.py"
+        "${PROJECT_SOURCE_DIR}/woplay-sdk/tools/cores/native/nvk_entrypoints.py"
         "${CMAKE_NM}" "${MESA_SWITCH_VULKAN}" "${CMAKE_CURRENT_BINARY_DIR}/nvk.rsp"
         COMMAND_ERROR_IS_FATAL ANY)
     target_link_options(citra_switch PRIVATE "@${CMAKE_CURRENT_BINARY_DIR}/nvk.rsp")

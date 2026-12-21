@@ -106,3 +106,6 @@
 [submodule "microtar"]
 	path = externals/microtar
 	url = https://github.com/azahar-emu/microtar
+[submodule "woplay-sdk"]
+	path = woplay-sdk
+	url = https://github.com/Beliveforever/woplay-core-sdk.git

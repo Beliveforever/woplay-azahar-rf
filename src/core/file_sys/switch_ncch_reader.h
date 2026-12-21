@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
-#include "../../../../GBAStationEX/modules/resources/include/woplay/resources/ctr/ncch_crypto.hpp"
+#include "../../../woplay-sdk/modules/resources/include/woplay/resources/ctr/ncch_crypto.hpp"
 #include "common/file_derived.h"
 #include "core/file_sys/seed_db.h"
 #include "core/hw/aes/key.h"

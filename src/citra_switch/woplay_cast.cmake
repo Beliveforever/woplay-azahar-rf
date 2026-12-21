@@ -1,25 +1,25 @@
-# Use the same libnx-compatible WebRTC, TLS and x264 builds as melonDS.
-set(cast_root "${PROJECT_SOURCE_DIR}/../woplay_melonDS")
-set(cast_build "${cast_root}/build_core11_switch" CACHE PATH "melonDS Switch cast dependencies")
+# The SDK builds the isolated Switch transport before configuring the emulator.
+set(cast_root "${PROJECT_SOURCE_DIR}/woplay-sdk/cast")
+set(cast_build "${CMAKE_BINARY_DIR}/cast-transport" CACHE PATH "WoPlay Switch transport build")
+include("${cast_build}/paths.cmake")
 set(rtc "${cast_build}/_deps/woplay_datachannel-build")
 set(tls "${cast_build}/cast-mbedtls")
 if(NOT EXISTS "${rtc}/libdatachannel-static.a")
-    message(FATAL_ERROR "Build the melonDS Switch cast dependencies first (cast_build)")
+    message(FATAL_ERROR "Run gbastation/build-switch.sh to build the SDK cast transport first")
 endif()
 add_library(rf_cast STATIC woplay_cast.cpp
-    "${cast_root}/core11/CastSwitchThreads.cpp" "${cast_root}/core11/CastSwitchNetwork.cpp")
-add_library(rf_cast_service OBJECT "${cast_root}/core11/Cast.cpp" "${cast_root}/core11/MicIdentity.cpp")
+    "${cast_root}/CastSwitchThreads.cpp" "${cast_root}/CastSwitchNetwork.cpp")
+add_library(rf_cast_service OBJECT "${cast_root}/Cast.cpp" "${cast_root}/MicIdentity.cpp")
 foreach(target rf_cast rf_cast_service)
 target_compile_definitions(${target} PRIVATE WOPLAY_CAST_3DS RTC_STATIC RTC_ENABLE_MEDIA=1 RTC_ENABLE_WEBSOCKET=0)
-target_include_directories(${target} PRIVATE "${cast_root}/build/cast-switch-deps/include"
-    "${cast_build}/cast-compat" "${cast_root}/build/cast-libdatachannel/include" "${native}"
+target_include_directories(${target} PRIVATE "${cast_x264_include}"
+    "${cast_build}/cast-compat" "${webrtc}/include" "${native}"
     "$ENV{DEVKITPRO}/portlibs/switch/include/opus")
 endforeach()
 # The launch session uses portlibs mbedcrypto. WebRTC is built against WoPlay's
 # DTLS-enabled mbedTLS. Resolve and hide its C symbols within the transport.
 # Build only the two Switch-specific corrections against the pinned checkout.
 # The mbedTLS receive callback must report the datagram length actually copied.
-set(webrtc "${cast_root}/build/cast-libdatachannel")
 set(dtls "${webrtc}/src/impl/dtlstransport.cpp")
 set(random "${webrtc}/deps/libjuice/src/random.c")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${dtls}" "${random}")
@@ -77,7 +77,7 @@ target_include_directories(rf_cast_service BEFORE PRIVATE "${native}/../../../th
 set_target_properties(rf_cast_service PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF
     INTERPROCEDURAL_OPTIMIZATION_RELEASE OFF POSITION_INDEPENDENT_CODE ON)
 target_compile_options(rf_cast_service PRIVATE -fno-lto)
-target_link_libraries(citra_switch PRIVATE rf_cast "${cast_root}/build/cast-switch-deps/lib/libx264.a" opus)
+target_link_libraries(citra_switch PRIVATE rf_cast "${cast_x264_library}" opus)
 target_link_options(citra_switch PRIVATE LINKER:--wrap=pthread_create LINKER:--wrap=getnameinfo)
 set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/core/hle/service/mic/mic_u.cpp"
     "${PROJECT_SOURCE_DIR}/src/core/frontend/emu_window.cpp"
