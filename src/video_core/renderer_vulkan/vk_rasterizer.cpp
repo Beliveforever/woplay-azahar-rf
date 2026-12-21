@@ -53,8 +53,13 @@ using VideoCore::SurfaceType;
 using namespace Common::Literals;
 using namespace Pica::Shader::Generator;
 
+#ifdef __SWITCH__
+constexpr u64 STREAM_BUFFER_SIZE = 32_MiB;
+constexpr u64 UNIFORM_BUFFER_SIZE = 4_MiB;
+#else
 constexpr u64 STREAM_BUFFER_SIZE = 64_MiB;
 constexpr u64 UNIFORM_BUFFER_SIZE = 8_MiB;
+#endif
 constexpr u64 TEXTURE_BUFFER_SIZE = 2_MiB;
 
 constexpr vk::BufferUsageFlags BUFFER_USAGE =
@@ -859,6 +864,12 @@ bool RasterizerVulkan::AccelerateDrawBatch(bool is_indexed, const VideoCore::Dra
         site = nullptr;
         site_matches = false;
         return true;
+    }
+    // Leave oversized batches to the regular vertex path.
+    if (vertex_info.vs_input_size > stream_buffer.Capacity()) {
+        site = nullptr;
+        site_matches = false;
+        return false;
     }
     SetupVertexArray();
 

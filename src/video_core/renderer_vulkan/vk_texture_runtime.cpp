@@ -232,9 +232,10 @@ vk::ImageSubresourceRange MakeSubresourceRange(vk::ImageAspectFlags aspect, u32 
     };
 }
 
-constexpr u64 UPLOAD_BUFFER_SIZE = 512_MiB;
 #ifdef __SWITCH__
-constexpr u64 SWITCH_UPLOAD_BUFFER_SIZE = 96_MiB;
+constexpr u64 UPLOAD_BUFFER_SIZE = 96_MiB;
+#else
+constexpr u64 UPLOAD_BUFFER_SIZE = 512_MiB;
 #endif
 constexpr u64 DOWNLOAD_BUFFER_SIZE = 16_MiB;
 
@@ -482,13 +483,7 @@ TextureRuntime::TextureRuntime(const Instance& instance, Scheduler& scheduler,
     : instance{instance}, scheduler{scheduler}, renderpass_cache{renderpass_cache},
       blit_helper{instance, scheduler, renderpass_cache, update_queue},
       upload_buffer{instance, scheduler, vk::BufferUsageFlagBits::eTransferSrc,
-#ifdef __SWITCH__
-                    Settings::values.custom_textures.GetValue() ? UPLOAD_BUFFER_SIZE
-                                                               : SWITCH_UPLOAD_BUFFER_SIZE,
-#else
-                    UPLOAD_BUFFER_SIZE,
-#endif
-                    BufferType::Upload},
+                    UPLOAD_BUFFER_SIZE, BufferType::Upload},
       download_buffer{instance, scheduler,
                       vk::BufferUsageFlagBits::eTransferDst |
                           vk::BufferUsageFlagBits::eStorageBuffer,
@@ -2427,10 +2422,10 @@ void Surface::UploadCustom(const VideoCore::Material* material, u32 level) {
     const u32 width = material->width;
     const u32 height = material->height;
     const auto color = material->textures[0];
-    const Common::Rectangle rect{0U, height, width, 0U};
 
-    const auto upload = [&](Type type, VideoCore::CustomTexture* texture) {
-        const u32 custom_size = static_cast<u32>(texture->data.size());
+    const auto upload_rows = [&](Type type, std::span<const u8> bytes, u32 y, u32 rows) {
+        const u32 custom_size = static_cast<u32>(bytes.size());
+        const Common::Rectangle rect{0U, y + rows, width, y};
         const RecordParams params = {
             .aspect = vk::ImageAspectFlagBits::eColor,
             .pipeline_flags = PipelineStageFlags(),
@@ -2438,8 +2433,8 @@ void Surface::UploadCustom(const VideoCore::Material* material, u32 level) {
             .src_image = Image(type),
         };
 
-        const auto [data, offset, invalidate] = runtime.upload_buffer.Map(custom_size, 0);
-        std::memcpy(data, texture->data.data(), custom_size);
+        const auto [data, offset, invalidate] = runtime.upload_buffer.Map(custom_size, 16);
+        std::memcpy(data, bytes.data(), custom_size);
         runtime.upload_buffer.Commit(custom_size);
 
         scheduler.Record([buffer = runtime.upload_buffer.Handle(), level, params, rect,
@@ -2447,7 +2442,7 @@ void Surface::UploadCustom(const VideoCore::Material* material, u32 level) {
             const vk::BufferImageCopy buffer_image_copy = {
                 .bufferOffset = offset,
                 .bufferRowLength = 0,
-                .bufferImageHeight = rect.GetHeight(),
+                .bufferImageHeight = 0,
                 .imageSubresource{
                     .aspectMask = params.aspect,
                     .mipLevel = level,
@@ -2488,6 +2483,36 @@ void Surface::UploadCustom(const VideoCore::Material* material, u32 level) {
             cmdbuf.pipelineBarrier(vk::PipelineStageFlagBits::eTransfer, params.pipeline_flags,
                                    vk::DependencyFlagBits::eByRegion, {}, {}, write_barrier);
         });
+    };
+
+    const auto upload = [&](Type type, const VideoCore::CustomTexture* texture) {
+        const auto bytes = std::span<const u8>{texture->data};
+        const u64 capacity = runtime.upload_buffer.Capacity();
+        if (bytes.size() <= capacity) {
+            upload_rows(type, bytes, 0, height);
+            return;
+        }
+
+        // A DDS level is tightly packed in whole compression blocks. Only the last
+        // transfer may end on a partial block at the bottom of the image.
+        using VideoCore::CustomPixelFormat;
+        const u32 block = texture->format == CustomPixelFormat::RGBA8   ? 1
+                          : texture->format == CustomPixelFormat::ASTC6 ? 6
+                          : texture->format == CustomPixelFormat::ASTC8 ? 8
+                                                                        : 4;
+        const u32 block_rows = (height + block - 1) / block;
+        if (!block_rows || bytes.size() % block_rows || bytes.size() / block_rows > capacity) {
+            LOG_ERROR(Render_Vulkan, "Cannot stage texture {}x{} ({} bytes)", width, height,
+                      bytes.size());
+            return;
+        }
+        const auto stride = bytes.size() / block_rows;
+        const u32 batch = static_cast<u32>(capacity / stride);
+        for (u32 row = 0; row < block_rows; row += batch) {
+            const u32 count = std::min(batch, block_rows - row);
+            upload_rows(type, bytes.subspan(row * stride, count * stride), row * block,
+                        std::min(height - row * block, count * block));
+        }
     };
 
     upload(Type::Base, color);

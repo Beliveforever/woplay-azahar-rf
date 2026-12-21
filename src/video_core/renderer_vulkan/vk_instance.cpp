@@ -837,6 +837,9 @@ void Instance::CreateAllocator() {
     const VmaAllocatorCreateInfo allocator_info = {
         .physicalDevice = physical_device,
         .device = GetDevice(),
+#ifdef __SWITCH__
+        .preferredLargeHeapBlockSize = 32ull << 20,
+#endif
         .pVulkanFunctions = &functions,
         .instance = GetInstance(),
         .vulkanApiVersion = TargetVulkanApiVersion,

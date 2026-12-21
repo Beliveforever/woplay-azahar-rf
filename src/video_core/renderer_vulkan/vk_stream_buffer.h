@@ -44,6 +44,10 @@ public:
     /// processor. Called once the GPU is done writing it; nothing to do in coherent memory.
     void Invalidate(u32 offset, u32 size);
 
+    u64 Capacity() const noexcept {
+        return stream_buffer_size;
+    }
+
     vk::Buffer Handle() const noexcept {
         return buffer;
     }
