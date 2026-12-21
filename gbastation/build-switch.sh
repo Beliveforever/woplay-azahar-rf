@@ -27,6 +27,6 @@ if [[ ${AZAHAR_WOPLAY_MODULE:-ON} == ON ]]; then
     /usr/bin/cmake --build "$build/cast-transport" --target datachannel-static mbedtls -j"$jobs"
     /usr/bin/cmake --build "$sdk" --target woplay_vulkan_menu_bundle -j"$jobs"
 fi
-/usr/bin/cmake -S "$repo" -B "$build" "${cross[@]}" "-DPython3_EXECUTABLE=$python" "-DAZAHAR_WOPLAY_MODULE=${AZAHAR_WOPLAY_MODULE:-ON}" "-DWOPLAY_NATIVE_BUILD=$sdk" -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON "-DMESA_SWITCH_VULKAN=$vulkan" "-DCMAKE_PREFIX_PATH=$mesa"
+/usr/bin/cmake -S "$repo" -B "$build" "${cross[@]}" "-DPython3_EXECUTABLE=$python" "-DAZAHAR_WOPLAY_MODULE=${AZAHAR_WOPLAY_MODULE:-ON}" "-DWOPLAY_NATIVE_BUILD=$sdk" "-Dcast_build=$build/cast-transport" -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON "-DMESA_SWITCH_VULKAN=$vulkan" "-DCMAKE_PREFIX_PATH=$mesa"
 if [[ -n ${MSYSTEM:-} ]]; then "$python" "$repo/gbastation/msys-archives.py" "$build"; fi
 /usr/bin/cmake --build "$build" --target citra_switch_nro -j"$jobs"
