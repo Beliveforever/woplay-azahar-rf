@@ -119,6 +119,9 @@ public:
     void ComposeFrame(u64 vblank) override;
 #if defined(__SWITCH__) && !defined(HAVE_LIBRETRO)
     void BeginSwitchMenu();
+    void CheckpointWhilePaused() {
+        rasterizer.CheckpointWhilePaused();
+    }
     bool CaptureDualScreen(u32* output);
     void PresentSwitchMenu(const u32* rgba, u32 width, u32 height);
     bool DrawSwitchMenu(u32 width, u32 height, void (*draw)(VkCommandBuffer, void*), void* data);

@@ -1,5 +1,5 @@
 enable_language(ASM)
-set(AZAHAR_SWITCH_VERSION "1.1.16")
+set(AZAHAR_SWITCH_VERSION "1.1.22")
 if (AZAHAR_WOPLAY_MODULE AND "$ENV{RF_RENDER_DIAG}" STREQUAL "1")
     string(APPEND AZAHAR_SWITCH_VERSION "-diag.4")
     add_compile_definitions(RF_RENDER_DIAGNOSTIC=1)
@@ -81,6 +81,7 @@ if (AZAHAR_WOPLAY_MODULE)
         TICO_SHADER_CACHE_DIR="sdmc:/WoPlay/system/azahar-rf/cache/slang/")
     target_link_libraries(rf_slang PRIVATE vulkan-headers glslang SPIRV glslang-default-resource-limits)
     set_property(SOURCE
+        "${PROJECT_SOURCE_DIR}/src/video_core/renderer_vulkan/vk_pipeline_cache.cpp"
         "${PROJECT_SOURCE_DIR}/src/video_core/renderer_vulkan/vk_shader_preset.cpp"
         "${PROJECT_SOURCE_DIR}/src/video_core/renderer_vulkan/renderer_vulkan.cpp"
         TARGET_DIRECTORY video_core APPEND PROPERTY COMPILE_DEFINITIONS AZAHAR_WOPLAY_MODULE=1)

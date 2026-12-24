@@ -1006,10 +1006,15 @@ void GPU::WaitForPresent() {
     }
     Impl::Waited& waited = impl->waited[static_cast<std::size_t>(WaitReason::VBlank)];
     waited.times.fetch_add(1, std::memory_order_relaxed);
-    waited.nanoseconds.fetch_add(std::chrono::duration_cast<std::chrono::nanoseconds>(
-                                     std::chrono::steady_clock::now() - start)
-                                     .count(),
-                                 std::memory_order_relaxed);
+    const auto elapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(
+        std::chrono::steady_clock::now() - start);
+    waited.nanoseconds.fetch_add(elapsed.count(), std::memory_order_relaxed);
+#ifdef __SWITCH__
+    if (elapsed >= std::chrono::milliseconds{50}) {
+        LOG_WARNING(Frontend, "[RF122] GPU decoder wait reason=present took {:.1f} ms",
+                    elapsed.count() / 1e6);
+    }
+#endif
 }
 
 bool GPU::HasPendingWork() const {
@@ -1047,10 +1052,15 @@ GPU::IdleToken GPU::WaitIdle(WaitReason reason) {
         }
         Impl::Waited& waited = impl->waited[static_cast<std::size_t>(reason)];
         waited.times.fetch_add(1, std::memory_order_relaxed);
-        waited.nanoseconds.fetch_add(std::chrono::duration_cast<std::chrono::nanoseconds>(
-                                         std::chrono::steady_clock::now() - start)
-                                         .count(),
-                                     std::memory_order_relaxed);
+        const auto elapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now() - start);
+        waited.nanoseconds.fetch_add(elapsed.count(), std::memory_order_relaxed);
+#ifdef __SWITCH__
+        if (elapsed >= std::chrono::milliseconds{50}) {
+            LOG_WARNING(Frontend, "[RF122] GPU decoder wait reason={} took {:.1f} ms",
+                        static_cast<u32>(reason), elapsed.count() / 1e6);
+        }
+#endif
     }
     DeliverInterrupts();
     return IdleToken{};

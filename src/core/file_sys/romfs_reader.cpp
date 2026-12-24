@@ -33,7 +33,14 @@ std::size_t DirectRomFSReader::ReadFile(std::size_t offset, std::size_t length, 
     // completely so large async reads never block small cache hits or CacheReady().
     if (length > cache_line_size) {
         std::scoped_lock io_lock(io_mutex);
-        length = file->ReadAtBytes(buffer, length, offset);
+        const auto requested = length;
+        length = file->ReadAtBytes(buffer, requested, offset);
+#ifdef __SWITCH__
+        if (length != requested) {
+            LOG_ERROR(Service_FS, "[RF122] RomFS short read offset={:#x} got={} expected={}",
+                      offset, length, requested);
+        }
+#endif
         LOG_TRACE(Service_FS, "RomFS Cache SKIP: offset={}, length={}", offset, length);
         return length == std::numeric_limits<std::size_t>::max() ? 0 : length;
     }
@@ -64,6 +71,12 @@ std::size_t DirectRomFSReader::ReadFile(std::size_t offset, std::size_t length, 
             std::scoped_lock io_lock(io_mutex);
             bytes = file->ReadAtBytes(fetched.data(), page_size, page);
         }
+#ifdef __SWITCH__
+        if (bytes != page_size) {
+            LOG_ERROR(Service_FS, "[RF122] RomFS short page offset={:#x} got={} expected={}",
+                      page, bytes, page_size);
+        }
+#endif
         if (bytes > page_size || bytes <= in_page_offset) {
             return read_progress;
         }

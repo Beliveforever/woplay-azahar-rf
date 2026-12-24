@@ -29,6 +29,9 @@
 #include "common/scope_exit.h"
 #include "common/settings.h"
 #include "common/swap.h"
+#ifdef __SWITCH__
+#include "common/switch_fault_trace.h"
+#endif
 #include "common/trace_markers.h"
 #include "core/arm/arm_interface.h"
 #include "core/arm/exception_handler.h"
@@ -38,6 +41,7 @@
 #include "core/gdbstub/gdbstub.h"
 #endif
 #include "core/global.h"
+#include "core/hle/kernel/kernel.h"
 #include "core/hle/kernel/process.h"
 #include "core/hle/service/plgldr/plgldr.h"
 #include "core/memory.h"
@@ -1587,19 +1591,95 @@ void MemorySystem::UnregisterPageTable(std::shared_ptr<PageTable> page_table) {
     }
 }
 
+#ifdef __SWITCH__
+// Read only mapped words in the executable segment. Never call the guest memory
+// fault handler recursively or touch MMIO while recording an exception.
+static void LogDungeonInstructions(Core::System& system, u32 pc, bool read) {
+    const auto process = system.Kernel().GetCurrentProcess();
+    if (!process || !process->codeset) {
+        return;
+    }
+    const auto& segment = process->codeset->CodeSegment();
+    const u64 end = static_cast<u64>(segment.addr) + segment.size;
+    auto& cpu = system.GetRunningCore();
+    auto& memory = system.Memory();
+    const auto dump = [&](const char* label, u32 start, unsigned words) {
+        if (start < segment.addr || static_cast<u64>(start) + 4 > end) {
+            return;
+        }
+        std::string code;
+        for (unsigned i = 0; i < words && static_cast<u64>(start) + 4 * (i + 1) <= end; ++i) {
+            const u32 addr = start + i * 4;
+            if (!memory.IsValidVirtualAddress(*process, addr)) {
+                break;
+            }
+            const auto word = memory.Read32OrNullopt(*process, addr);
+            if (!word) {
+                break;
+            }
+            code += fmt::format(" {:08X}", *word);
+        }
+        LOG_ERROR(HW_Memory, "[RF122] {} guest words start={:08X} pc={:08X} cpsr={:08X}{}",
+                  label, start, pc, cpu.GetCPSR(), code);
+    };
+    // The PC exposed in a memory callback may still point to a block boundary.
+    dump(read ? "read" : "write", (pc & ~3u) - 16, 16);
+    dump("caller", (cpu.GetReg(14) & ~3u) - 16, 6);
+    if (read && pc >= 0x001E0800 && pc < 0x001E0B00) {
+        dump("dungeon", 0x001E0950, 44);
+    }
+}
+#endif
+
 template <typename T>
 void MemorySystem::UnmappedAccess(const VAddr vaddr, const T value, bool read) {
-    const std::string mode = (read ? "Read" : "Write");
-    const std::string value_str = read ? std::string("") : fmt::format(" 0x{:08X}", value);
-    const std::string message = fmt::format("unmapped {}{}{} @ 0x{:08X} at PC 0x{:08X}", mode,
-                                            sizeof(T) * 8, value_str, vaddr, impl->GetPC());
+#ifdef __SWITCH__
+    auto& trace = Common::SwitchDiagnostics::faults;
+    if (trace.reporting) {
+        return; // A stack dump can itself span an unmapped page.
+    }
+    bool detail = true;
+    bool runaway = false;
+    if (trace.enabled) {
+        const auto pc = impl->GetPC();
+        const auto decision = trace.Record(vaddr, pc, sizeof(T), read);
+        detail = decision.detail;
+        runaway = decision.runaway;
+        if (decision.snapshot && impl->system.KernelRunning()) {
+            trace.reporting = true;
+            SCOPE_EXIT({ trace.reporting = false; });
+            LogDungeonInstructions(impl->system, pc, read);
+            const auto context = Core::BuildExceptionReport(
+                impl->system, read ? Core::ExceptionType::UnmappedRead
+                                   : Core::ExceptionType::UnmappedWrite);
+            LOG_ERROR(HW_Memory, "[RF122] First low {} addr={:08X} pc={:08X}\n{}",
+                      read ? "read" : "write", vaddr, pc, context);
+        }
+        if (decision.summary || runaway) {
+            LOG_ERROR(HW_Memory, "[RF122] Unmapped reads={} writes={} first={:08X} last={:08X} "
+                      "pc={:08X} contiguous={} stop={}", trace.reads, trace.writes, trace.first,
+                      trace.last, pc, trace.next_write, runaway);
+        }
+    }
+#else
+    constexpr bool detail = true;
+    constexpr bool runaway = false;
+#endif
+    if (detail) {
+        const auto value_str = read ? std::string{} : fmt::format(" 0x{:08X}", value);
+        LOG_ERROR(HW_Memory, "unmapped {}{}{} @ 0x{:08X} at PC 0x{:08X}",
+                  read ? "Read" : "Write", sizeof(T) * 8, value_str, vaddr, impl->GetPC());
+    }
 #ifdef ENABLE_GDBSTUB
     if (GDBStub::IsConnected()) {
         GDBStub::Break(SIGSEGV);
     }
 #endif
-    LOG_ERROR(HW_Memory, "{}", message);
-    if (Settings::values.enable_exception_handler) {
+    if (runaway || Settings::values.enable_exception_handler) {
+#ifdef __SWITCH__
+        trace.reporting = true;
+        SCOPE_EXIT({ trace.reporting = false; });
+#endif
         Core::LogException(impl->system, read ? Core::ExceptionType::UnmappedRead
                                               : Core::ExceptionType::UnmappedWrite);
     }

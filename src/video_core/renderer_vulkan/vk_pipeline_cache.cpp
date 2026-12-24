@@ -466,8 +466,20 @@ void PipelineCache::LoadCache(const std::atomic_bool& stop_loading,
     // Loading has all cores; what is still being built when the game starts is held back
     SetBackgroundBuildsThrottled(false);
     const bool flag_set = SetCacheLoadFlag(GetProgramID());
+#ifdef AZAHAR_WOPLAY_MODULE
+    const auto driver_start = std::chrono::steady_clock::now();
+#endif
     LoadDriverPipelineDiskCache(stop_loading, callback);
+#ifdef AZAHAR_WOPLAY_MODULE
+    const auto shaders_start = std::chrono::steady_clock::now();
+#endif
     LoadDiskCache(stop_loading, callback);
+#ifdef AZAHAR_WOPLAY_MODULE
+    using Ms = std::chrono::milliseconds;
+    LOG_INFO(Frontend, "[RF122] Vulkan startup driver={} ms shaders={} ms",
+             std::chrono::duration_cast<Ms>(shaders_start - driver_start).count(),
+             std::chrono::duration_cast<Ms>(std::chrono::steady_clock::now() - shaders_start).count());
+#endif
     if (flag_set) {
         QueueClearCacheLoadFlag(GetProgramID());
     }
@@ -500,6 +512,13 @@ void PipelineCache::SwitchCache(u64 title_id, const std::atomic_bool& stop_loadi
     SCOPE_EXIT({ SetBackgroundBuildsThrottled(true); });
     const bool flag_set = SetCacheLoadFlag(title_id);
 
+#ifdef AZAHAR_WOPLAY_MODULE
+    // A queued checkpoint must finish against the title and handle it was scheduled for.
+    if (checkpoint_pending.load()) {
+        pipeline_workers.WaitForRequests();
+    }
+    unsaved_pipelines = 0;
+#endif
     // Save current driver cache, if one was loaded, update program ID and load the new driver cache
     if (curr_disk_cache) {
         SaveDriverPipelineDiskCache();
@@ -722,14 +741,29 @@ void PipelineCache::SaveDriverPipelineDiskCache() {
     // holds it already. This is come by at every load of a save state and every exit, and
     // the cache grows with every pipeline that is new to it.
     const vk::Device device = instance.GetDevice();
+#ifdef AZAHAR_WOPLAY_MODULE
+    const auto export_start = std::chrono::steady_clock::now();
+#endif
     const auto cache_data = device.getPipelineCacheData(*driver_pipeline_cache);
+#ifdef AZAHAR_WOPLAY_MODULE
+    LOG_INFO(Frontend, "[RF122] Vulkan cache export {} KiB in {} ms, previous {} KiB",
+             cache_data.size() / 1024, std::chrono::duration_cast<std::chrono::milliseconds>(
+                 std::chrono::steady_clock::now() - export_start).count(),
+             driver_cache_stored_size / 1024);
+#endif
     if (cache_data.size() == driver_cache_stored_size) {
         LOG_INFO(Render_Vulkan, "The driver's pipeline cache is as stored ({} KB): not written",
                  cache_data.size() / 1024);
         return;
     }
     const auto write_start = std::chrono::steady_clock::now();
-    if (!WriteDriverCacheFile(cache_file_path, cache_data)) {
+    const bool written = WriteDriverCacheFile(cache_file_path, cache_data);
+#ifdef AZAHAR_WOPLAY_MODULE
+    LOG_INFO(Frontend, "[RF122] Vulkan cache write ok={} in {} ms", written,
+             std::chrono::duration_cast<std::chrono::milliseconds>(
+                 std::chrono::steady_clock::now() - write_start).count());
+#endif
+    if (!written) {
         return;
     }
     // A title's first file for this driver: the files of drivers not used lately go
@@ -750,6 +784,30 @@ void PipelineCache::NoteNewPipeline() {
         first_unsaved_pipeline = std::chrono::steady_clock::now();
     }
 }
+
+#ifdef __SWITCH__
+void PipelineCache::CheckpointWhilePaused() {
+    if (!curr_disk_cache || !DiskCacheEnabled(GetProgramID()) || checkpoint_pending.load()) {
+        return;
+    }
+    const auto optimized = curr_disk_cache->TakeOptimizedPipelines(0, 1);
+    if (!optimized && !unsaved_pipelines) {
+        return;
+    }
+    LOG_INFO(Frontend, "[RF122] Paused Vulkan checkpoint new={} optimized={}",
+             unsaved_pipelines, optimized);
+    unsaved_pipelines = 0;
+    checkpoint_pending.store(true);
+    pipeline_workers.QueueWork([this] {
+        SCOPE_EXIT({ checkpoint_pending.store(false); });
+        try {
+            SaveDriverPipelineDiskCache();
+        } catch (const std::exception& e) {
+            LOG_ERROR(Frontend, "[RF122] Paused Vulkan checkpoint failed: {}", e.what());
+        }
+    });
+}
+#endif
 
 void PipelineCache::SaveDriverPipelineDiskCacheWhenDue() {
     if (unsaved_pipelines == 0) [[likely]] {
@@ -893,7 +951,11 @@ GraphicsPipeline* PipelineCache::FindPipeline(PipelineInfo& info, bool wait_buil
         std::memcmp(&info.state, &current_info.state, sizeof(info.state)) == 0;
     GraphicsPipeline* const pipeline =
         same_as_before ? current_pipeline : curr_disk_cache->GetPipeline(info);
+#ifndef AZAHAR_WOPLAY_MODULE
+    // Mesa holds the shared pipeline cache lock throughout export. WoPlay checkpoints
+    // from the pause menu, on title changes and at shutdown, never from a draw.
     SaveDriverPipelineDiskCacheWhenDue();
+#endif
     if (!pipeline->IsDone() && !pipeline->TryBuild(wait_built, for_draw)) {
         return nullptr;
     }

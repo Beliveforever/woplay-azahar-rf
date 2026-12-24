@@ -326,7 +326,7 @@ Result Process::HeapAllocate(VAddr* out_addr, VAddr target, u32 size, VMAPermiss
     }
     auto allocated_fcram = memory_region->HeapAllocate(size);
     if (allocated_fcram.empty()) {
-        LOG_ERROR(Kernel, "Not enough space");
+        LOG_ERROR(Kernel, "Guest heap allocation failed target={:08X} size={:#x}", target, size);
         return ResultOutOfHeapMemory;
     }
 
@@ -389,7 +389,7 @@ Result Process::LinearAllocate(VAddr* out_addr, VAddr target, u32 size, VMAPermi
     if (target == 0) {
         auto offset = memory_region->LinearAllocate(size);
         if (!offset) {
-            LOG_ERROR(Kernel, "Not enough space");
+            LOG_ERROR(Kernel, "Guest linear allocation failed size={:#x}", size);
             return ResultOutOfHeapMemory;
         }
         physical_offset = *offset;

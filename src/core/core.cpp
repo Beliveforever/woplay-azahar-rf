@@ -12,6 +12,10 @@
 #include <boost/serialization/array.hpp>
 #include <fmt/format.h>
 #include "common/switch_diagnostics.h"
+#ifdef __SWITCH__
+#include "common/switch_fault_trace.h"
+#include "common/switch_run_watch.h"
+#endif
 #include "audio_core/dsp_interface.h"
 #include "audio_core/hle/hle.h"
 #include "audio_core/lle/lle.h"
@@ -137,6 +141,10 @@ static void ExecuteCore(ARM_Interface& core, Kernel::Thread* thread, bool tight_
         GDBStub::OnSingleStepComplete(thread);
         return;
     }
+#endif
+#ifdef __SWITCH__
+    if (Common::SwitchDiagnostics::faults.enabled)
+        Common::SwitchDiagnostics::guest_thread = thread->GetThreadId();
 #endif
     if (tight_loop) {
         core.Run();
@@ -966,6 +974,23 @@ System::ResultStatus System::Init(Frontend::EmuWindow& emu_window,
         *memory, *timing, [this] { PrepareReschedule(); }, memory_mode, num_cores,
         movie.GetOverrideInitTime());
 
+    u64 loading_title_id = 0;
+    app_loader->ReadProgramId(loading_title_id);
+#ifdef __SWITCH__
+    // This must precede creation of the first JIT and run again for every CST load.
+    const bool dungeon_compat = Common::SwitchDiagnostics::NeedsDungeonCompatibility(loading_title_id);
+    Common::SwitchDiagnostics::faults = {
+        .enabled = dungeon_compat,
+        .interpret = dungeon_compat && Common::SwitchDiagnostics::interpret_on_load,
+        .restored = save_state_status == SaveStateStatus::LOADING};
+    if (dungeon_compat) {
+        LOG_INFO(Frontend, "[RF122] Dungeon compatibility title={:016X} jit={} restore={} reuse_hw={}",
+                 loading_title_id, Settings::values.use_cpu_jit.GetValue(),
+                 save_state_status == SaveStateStatus::LOADING, reusing_hw);
+    }
+#else
+    constexpr bool dungeon_compat = false;
+#endif
     exclusive_monitor = MakeExclusiveMonitor(*memory, num_cores);
     cpu_cores.reserve(num_cores);
     if (Settings::values.use_cpu_jit) {
@@ -973,12 +998,9 @@ System::ResultStatus System::Init(Frontend::EmuWindow& emu_window,
 #if CITRA_ARCH(arm64)
         // The code the recompiler produces is kept per title, across loads of a save state and
         // for later sessions. Only the arm64 recompiler can make use of it.
-        u64 program_id = 0;
-        if (app_loader) {
-            app_loader->ReadProgramId(program_id);
-        }
-        const bool keep_code = program_id != 0 && !(Common::TraceMarkers::Experiments() &
-                                                    Common::TraceMarkers::NoJitCodeCache);
+        const u64 program_id = loading_title_id;
+        const bool keep_code = program_id != 0 && !dungeon_compat &&
+                               !(Common::TraceMarkers::Experiments() & Common::TraceMarkers::NoJitCodeCache);
         if (!keep_code) {
             jit_code_cache.reset();
         } else if (!jit_code_cache || jit_code_cache->GetProgramId() != program_id) {
@@ -1062,8 +1084,6 @@ System::ResultStatus System::Init(Frontend::EmuWindow& emu_window,
     service_manager = std::make_unique<Service::SM::ServiceManager>(*this);
     archive_manager = std::make_unique<Service::FS::ArchiveManager>(*this, !loading_state);
 
-    u64 loading_title_id = 0;
-    app_loader->ReadProgramId(loading_title_id);
     HW::AES::InitKeys();
     // On save-state loads, ServiceManager, ArchiveManager, and Kernel named_ports are immediately
     // replaced by deserialization; skip constructing 35+ throwaway HLE services and ports here.
@@ -1228,6 +1248,9 @@ void System::Shutdown(bool is_deserializing) {
     // caches, Cubeb audio sink, 274 MiB SharedBacking, Timing, CustomTexManager) so loading a
     // state doesn't pay ~1.5s+ of teardown, Cubeb reopen, and shader/pipeline cache rebuilds.
     const bool reuse_hw =
+#ifdef __SWITCH__
+        !Common::SwitchDiagnostics::rebuild_on_load &&
+#endif
         is_deserializing && memory && timing && gpu && custom_tex_manager &&
         !Core::NCE::NativeExecutionWanted() &&
         Settings::values.audio_emulation.GetValue() == Settings::AudioEmulation::HLE &&

@@ -1634,6 +1634,12 @@ unsigned InterpreterMainLoop(ARMul_State* cpu) {
 
     LOAD_NZCVT;
 DISPATCH: {
+#ifdef __SWITCH__
+    // A single-step caller may hand the next PC back to the JIT. Do not fetch
+    // or decode an instruction outside the requested step (e.g. after a BX).
+    if (num_instrs == 1 && cpu->NumInstrsToExecute == 1)
+        goto END;
+#endif
     if (!cpu->NirqSig) {
         if (!(cpu->Cpsr & 0x80)) {
             goto END;

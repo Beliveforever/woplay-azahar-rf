@@ -428,11 +428,24 @@ void Scheduler::WaitWorker() {
 }
 
 void Scheduler::Wait(u64 tick) {
+#ifdef __SWITCH__
+    using Clock = std::chrono::steady_clock;
+    const auto start = tick > master_semaphore->KnownGpuTick() ? Clock::now() : Clock::time_point{};
+#endif
     if (tick >= master_semaphore->CurrentTick()) {
         // Make sure we are not waiting for the current tick without signalling
         Flush();
     }
     master_semaphore->Wait(tick);
+#ifdef __SWITCH__
+    if (start != Clock::time_point{}) {
+        const auto elapsed = Clock::now() - start;
+        if (elapsed >= std::chrono::milliseconds{50}) {
+            LOG_WARNING(Frontend, "[RF122] Vulkan wait tick={} took {:.1f} ms", tick,
+                        std::chrono::duration<double, std::milli>(elapsed).count());
+        }
+    }
+#endif
 }
 
 #ifdef CITRA_ENABLE_TRACE_MARKERS

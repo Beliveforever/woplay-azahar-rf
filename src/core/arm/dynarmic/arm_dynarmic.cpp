@@ -20,6 +20,11 @@
 #include "common/diagnostics.h"
 #include "common/logging/log.h"
 #include "common/microprofile.h"
+#ifdef __SWITCH__
+#include "common/switch_fault_trace.h"
+#include "common/switch_run_watch.h"
+#include "common/switch_diagnostics.h"
+#endif
 #include "common/trace_markers.h"
 #include "common/arch.h"
 #if CITRA_ARCH(arm64)
@@ -42,6 +47,10 @@
 #include "core/hle/kernel/vm_manager.h"
 #include "core/memory.h"
 
+#ifdef __SWITCH__
+#include "core/arm/dynarmic/dungeon_probe.h"
+#endif
+
 #ifndef SIGILL
 constexpr u32 SIGILL = 4;
 #endif
@@ -58,8 +67,42 @@ public:
         : parent(parent), svc_context(parent.system), memory(parent.memory) {}
     ~DynarmicUserCallbacks() = default;
 
+#ifdef __SWITCH__
+    bool PreCodeReadHook(bool thumb, VAddr pc, Dynarmic::A32::IREmitter& ir) override {
+        // Keep the cold startup out of the resource instrumentation. On CST
+        // restore a fresh JIT is created and the probe is armed immediately.
+        const auto& trace = Common::SwitchDiagnostics::faults;
+        if (!trace.enabled || (!trace.restored &&
+            Common::SwitchDiagnostics::frames.load(std::memory_order_relaxed) < 120))
+            return true;
+        return probe.Translate(thumb, pc, ir);
+    }
+
+    bool RetryZeroCycleSelfLink(VAddr pc) override {
+        if (!Common::SwitchDiagnostics::faults.enabled)
+            return false;
+        if (retries++ < 8) {
+            LOG_WARNING(Frontend, "[RF122] Zero-cycle self-link core={} pc={:08X} op={:08X} "
+                        "retry without probe", parent.GetID(), pc, memory.Read32OrNullopt(pc).value_or(0));
+        }
+        return true;
+    }
+#endif
+
     std::optional<std::uint32_t> MemoryReadCode(VAddr vaddr) override {
-        return memory.Read32OrNullopt(vaddr);
+        const auto word = memory.Read32OrNullopt(vaddr);
+#ifdef __SWITCH__
+        if (Common::SwitchDiagnostics::faults.enabled) {
+            Common::SwitchDiagnostics::run_watch.last_code.store(vaddr, std::memory_order_relaxed);
+            // Passive observation only. This PC must not get an IR callback.
+            if (vaddr == 0x001E12D0 && word && !reported_map_pc) {
+                reported_map_pc = true;
+                LOG_INFO(Frontend, "[RF122] Map translation core={} pc=001E12D0 op={:08X}",
+                         parent.GetID(), *word);
+            }
+        }
+#endif
+        return word;
     }
 
     bool MemoryHoldsCode(VAddr vaddr, const std::uint32_t* words, std::size_t count) override {
@@ -155,6 +198,14 @@ public:
     }
 
     void CallSVC(std::uint32_t swi) override {
+#ifdef __SWITCH__
+        auto& watch = Common::SwitchDiagnostics::run_watch;
+        const bool trace_svc = Common::SwitchDiagnostics::faults.enabled;
+        if (trace_svc) {
+            watch.last_svc.store(swi, std::memory_order_relaxed);
+            watch.in_svc.store(true, std::memory_order_release);
+        }
+#endif
 #ifdef CITRA_ENABLE_TRACE_MARKERS
         // (timed only in a call of Run that is timed: see TIMED_RUNS)
         const u64 t0 = timing ? HostTicks() : 0;
@@ -165,6 +216,10 @@ public:
         NoteSupervisorCall(swi);
 #else
         svc_context.CallSVC(swi);
+#endif
+#ifdef __SWITCH__
+        if (trace_svc)
+            watch.in_svc.store(false, std::memory_order_release);
 #endif
     }
 
@@ -416,6 +471,11 @@ public:
     ARM_Dynarmic& parent;
     Kernel::SVCContext svc_context;
     Memory::MemorySystem& memory;
+#ifdef __SWITCH__
+    DungeonProbe probe{parent, memory, parent.jit};
+    bool reported_map_pc{};
+    u32 retries{};
+#endif
 };
 
 /// The title's code cache as one core's recompilers see it. The code they produce refers to
@@ -477,11 +537,21 @@ void ARM_Dynarmic::Run() {
         return;
     }
 
+    const auto run_jit = [this] {
+#ifdef __SWITCH__
+        using namespace Common::SwitchDiagnostics;
+        if (faults.enabled)
+            return run_watch.Run<Dynarmic::HaltReason::UserDefined3>(
+                *jit, GetID(), guest_thread, GetTimer().GetDowncount());
+#endif
+        return jit->Run();
+    };
+
 #ifdef CITRA_ENABLE_TRACE_MARKERS
     cb->timing = cb->run_calls % DynarmicUserCallbacks::TIMED_RUNS == 0;
     const u64 host_before = cb->timing ? DynarmicUserCallbacks::HostTicks() : 0;
     const u64 guest_before = GetTimer().GetTicks();
-    const u32 halted = static_cast<u32>(jit->Run());
+    const u32 halted = static_cast<u32>(run_jit());
     if (cb->timing) {
         cb->run_host_ticks += DynarmicUserCallbacks::HostTicks() - host_before;
         cb->timed_runs++;
@@ -503,7 +573,39 @@ void ARM_Dynarmic::Run() {
         }
     }
 #else
-    jit->Run();
+    [[maybe_unused]] const u32 halted = static_cast<u32>(run_jit());
+#endif
+#ifdef __SWITCH__
+    constexpr auto yield_bit = static_cast<u32>(Dynarmic::HaltReason::UserDefined3);
+    if (halted & yield_bit) [[unlikely]] {
+        // Inspect the instruction on the emulation thread after Run() has returned.
+        // Read the aligned word only if it lies in the current executable segment.
+        const auto process = system.Kernel().GetCurrentProcess();
+        const u32 pc = GetPC();
+        const u32 aligned_pc = pc & ~3u;
+        std::optional<u32> word;
+        if (process && process->codeset) {
+            const auto& code = process->codeset->CodeSegment();
+            if (aligned_pc >= code.addr && u64{aligned_pc} + 4 <= u64{code.addr} + code.size &&
+                memory.IsValidVirtualAddress(*process, aligned_pc)) {
+                word = memory.Read32OrNullopt(*process, aligned_pc);
+            }
+        }
+        LOG_INFO(Frontend, "[RF122] JIT yield core={} thread={} pc={:08X} lr={:08X} "
+                 "remaining={} halt={:08X} word_addr={:08X} word={:08X} valid={} thumb={}",
+                 GetID(), Common::SwitchDiagnostics::guest_thread, pc, GetReg(14),
+                 GetTimer().GetDowncount(), halted, aligned_pc, word.value_or(0), word.has_value(),
+                 (GetCPSR() & 0x20) != 0);
+    }
+    if ((halted & ~yield_bit) == static_cast<u32>(DungeonProbe::stop)) [[unlikely]] {
+        cb->probe.Compare(system);
+    }
+    if (halted & static_cast<u32>(Dynarmic::HaltReason::MemoryAbort)) [[unlikely]] {
+        const auto& regs = jit->Regs();
+        LOG_ERROR(Frontend, "[RF122] JIT memory abort core={} pc={:08X} lr={:08X} sp={:08X} "
+                  "r0={:08X} r1={:08X} r2={:08X} writes={}", GetID(), regs[15], regs[14],
+                  regs[13], regs[0], regs[1], regs[2], Common::SwitchDiagnostics::faults.writes);
+    }
 #endif
 #ifdef CITRA_ENABLE_TRACE_MARKERS
     // A write into the stretch watched for a test (Memory::MemorySystem::SetDebugWatch) stopped
@@ -666,6 +768,15 @@ void ARM_Dynarmic::LoadContext(const ThreadContext& ctx) {
 
 void ARM_Dynarmic::PrepareReschedule() {
     if (jit && jit->IsExecuting()) {
+#ifdef __SWITCH__
+        // Dynarmic checks MemoryAbort specifically on the slow memory path.
+        // The normal reschedule bit alone may not be observed until the end of a slice.
+        const auto& trace = Common::SwitchDiagnostics::faults;
+        if (trace.enabled && trace.stopped) {
+            jit->HaltExecution(Dynarmic::HaltReason::MemoryAbort);
+            return;
+        }
+#endif
         jit->HaltExecution();
     }
 }
@@ -860,6 +971,16 @@ std::unique_ptr<Dynarmic::A32::Jit> ARM_Dynarmic::MakeJit() {
 #endif
 
     // Multi-process state
+#ifdef __SWITCH__
+    if (Common::SwitchDiagnostics::faults.enabled) {
+        Common::SwitchDiagnostics::ConfigureDungeonJit(config);
+        fold_read_only_loads = config.fold_read_only_loads;
+        LOG_INFO(Frontend, "[RF122] ARM core={} resource probe pin={} fold={} disk={} precise={} compare={}",
+                 GetID(), config.pin_guest_registers, config.fold_read_only_loads,
+                 config.code_cache != nullptr, config.check_halt_on_memory_access,
+                 Common::SwitchDiagnostics::faults.interpret);
+    }
+#endif
     config.processor_id = GetID();
     config.global_monitor = &exclusive_monitor.monitor;
 

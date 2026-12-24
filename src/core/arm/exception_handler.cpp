@@ -115,6 +115,13 @@ void LogException(System& system, ExceptionType type) {
         return;
     }
 
+    const auto report = BuildExceptionReport(system, type);
+    LOG_CRITICAL(Core, "\n{}", report);
+    system.SetStatus(System::ResultStatus::ErrorCoreExceptionRaised, report.c_str());
+    system.PrepareReschedule();
+}
+
+std::string BuildExceptionReport(System& system, ExceptionType type) {
     auto& core = system.GetRunningCore();
     auto& memory = system.Memory();
 
@@ -142,10 +149,7 @@ void LogException(System& system, ExceptionType type) {
     report += "Stack Dump:\n\n";
     report += DumpStack(core, memory);
 
-    LOG_CRITICAL(Core, "\n{}", report);
-
-    system.SetStatus(System::ResultStatus::ErrorCoreExceptionRaised, report.c_str());
-    system.PrepareReschedule();
+    return report;
 }
 
 } // namespace Core

@@ -74,6 +74,11 @@ public:
     bool LoadCacheCrashed(u64 title_id) const;
     bool DiskCacheEnabled(u64 title_id) const;
 
+#ifdef __SWITCH__
+    // Called with the game paused and the decoder drained.
+    void CheckpointWhilePaused();
+#endif
+
     /// Binds a pipeline using the provided information
     /// `vertices` is for the log only: what a draw that had to wait was
     bool BindPipeline(PipelineInfo& info, bool wait_built = false, u32 vertices = 0);
@@ -272,6 +277,9 @@ private:
     std::string driver_identity;
     u64 driver_key{};
     /// Pipelines requested since the driver's cache was last stored, and when the first came
+#ifdef __SWITCH__
+    std::atomic_bool checkpoint_pending{};
+#endif
     u32 unsaved_pipelines{};
     std::chrono::steady_clock::time_point first_unsaved_pipeline{};
     vk::UniquePipelineLayout pipeline_layout;

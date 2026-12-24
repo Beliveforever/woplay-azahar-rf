@@ -31,6 +31,9 @@ enum class ExceptionType : u32 {
  */
 void LogException(System& system, ExceptionType type);
 
+/// Capture the current guest context without changing execution status.
+std::string BuildExceptionReport(System& system, ExceptionType type);
+
 /**
  * Configures whether exceptions should be ignored for the current session.
  *

@@ -3,10 +3,13 @@
 // Refer to the LICENSE.txt file included.
 
 #include <algorithm>
+#include <chrono>
 #include <boost/serialization/unique_ptr.hpp>
 #include "common/archives.h"
 #ifdef __SWITCH__
-#include "common/hitch_tracker.h"
+#include "common/hash.h"
+#include "common/switch_fault_trace.h"
+#include "core/file_sys/ivfc_archive.h"
 #endif
 #include "common/logging/log.h"
 #include "core/core.h"
@@ -74,6 +77,21 @@ static void LogRead(const std::string& name, const char* how, u64 offset, u32 le
 }
 #endif
 
+#ifdef __SWITCH__
+// Called on delivery, never from the storage worker. No extra SD reads or data retained.
+static void SampleIVFC(u64 offset, u32 requested, std::size_t bytes, u32 destination,
+                       const u8* data) {
+    auto& trace = Common::SwitchDiagnostics::faults;
+    if (!trace.enabled || !bytes)
+        return;
+    const auto size = static_cast<u32>(std::min<std::size_t>(bytes, 4096));
+    const auto first = Common::ComputeHash64(data, size);
+    const auto last = bytes == size ? first : Common::ComputeHash64(data + bytes - size, size);
+    trace.recent[trace.completed++ % trace.recent.size()] = {
+        offset, first, last, requested, static_cast<u32>(bytes), size, destination};
+}
+#endif
+
 void File::Read(Kernel::HLERequestContext& ctx) {
     IPC::RequestParser rp(ctx);
     u64 offset = rp.Pop<u64>();
@@ -117,16 +135,14 @@ void File::Read(Kernel::HLERequestContext& ctx) {
         std::unique_ptr<u8[]> data = std::make_unique_for_overwrite<u8[]>(length);
 #ifdef __SWITCH__
         using Clock = std::chrono::steady_clock;
-        const auto started = Common::Hitches::IsEnabled() ? Clock::now() : Clock::time_point{};
+        const auto started = Clock::now();
 #endif
         const auto read = backend->Read(offset, length, data.get());
 #ifdef __SWITCH__
-        if (started != Clock::time_point{}) {
-            const auto elapsed = Clock::now() - started;
-            if (elapsed >= std::chrono::milliseconds{50}) {
-                LOG_INFO(Service_FS, "Slow synchronous file read: {} bytes at {:#x} took {:.1f} ms",
-                         length, offset, std::chrono::duration<double, std::milli>(elapsed).count());
-            }
+        const auto elapsed = Clock::now() - started;
+        if (elapsed >= std::chrono::milliseconds{50}) {
+            LOG_WARNING(Frontend, "[RF122] FS sync read offset={:#x} bytes={} took {:.1f} ms",
+                        offset, length, std::chrono::duration<double, std::milli>(elapsed).count());
         }
 #endif
         if (read.Failed()) {
@@ -136,6 +152,11 @@ void File::Read(Kernel::HLERequestContext& ctx) {
             // Never copy more than was requested, even if the backend reports more.
             const std::size_t read_size = std::min<std::size_t>(*read, length);
             buffer.Write(data.get(), 0, read_size);
+#ifdef __SWITCH__
+            if (Common::SwitchDiagnostics::faults.enabled &&
+                dynamic_cast<FileSys::IVFCFile*>(backend.get()))
+                SampleIVFC(offset, length, read_size, buffer.GetAddress(), data.get());
+#endif
             rb.Push(ResultSuccess);
             rb.Push<u32>(static_cast<u32>(read_size));
 #ifdef CITRA_ENABLE_TRACE_MARKERS
@@ -155,6 +176,9 @@ void File::Read(Kernel::HLERequestContext& ctx) {
         u64 offset;
         std::chrono::steady_clock::time_point pre_timer;
         bool cache_ready;
+#ifdef __SWITCH__
+        bool sample_ivfc{};
+#endif
 
         // Output
         Result ret{0};
@@ -177,6 +201,10 @@ void File::Read(Kernel::HLERequestContext& ctx) {
     async_data->length = length;
     async_data->offset = offset;
     async_data->cache_ready = backend->CacheReady(offset, length);
+#ifdef __SWITCH__
+    async_data->sample_ivfc = Common::SwitchDiagnostics::faults.enabled &&
+                              dynamic_cast<FileSys::IVFCFile*>(backend.get());
+#endif
     const bool really_async = !async_data->cache_ready;
     if (really_async) {
         async_data->pre_timer = std::chrono::steady_clock::now();
@@ -203,9 +231,10 @@ void File::Read(Kernel::HLERequestContext& ctx) {
                                      std::chrono::steady_clock::now() - async_data->pre_timer)
                                      .count();
 #ifdef __SWITCH__
-                if (Common::Hitches::IsEnabled() && time_took >= 50'000'000) {
-                    LOG_INFO(Service_FS, "Slow asynchronous file read: {} bytes at {:#x} took {:.1f} ms",
-                             async_data->length, async_data->offset, time_took / 1e6);
+                if (time_took >= 50'000'000) {
+                    LOG_WARNING(Frontend, "[RF122] FS async read offset={:#x} bytes={}/{} took {:.1f} ms",
+                                async_data->offset, async_data->read_size, async_data->length,
+                                time_took / 1e6);
                 }
 #endif
                 if (Settings::values.deterministic_async_operations) {
@@ -233,6 +262,11 @@ void File::Read(Kernel::HLERequestContext& ctx) {
                 rb.Push<u32>(0);
             } else {
                 async_data->buffer->Write(async_data->data.get(), 0, async_data->read_size);
+#ifdef __SWITCH__
+                if (async_data->sample_ivfc)
+                    SampleIVFC(async_data->offset, async_data->length, async_data->read_size,
+                               async_data->buffer->GetAddress(), async_data->data.get());
+#endif
                 rb.Push(ResultSuccess);
                 rb.Push<u32>(static_cast<u32>(async_data->read_size));
 #ifdef CITRA_ENABLE_TRACE_MARKERS

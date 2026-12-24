@@ -26,9 +26,11 @@
 #include "citra_switch/woplay_controls.h"
 #include "citra_switch/woplay_lan.h"
 #include "common/logging/log.h"
+#include "common/scope_exit.h"
 #include "common/switch_state_stream.h"
 #include "core/cheats/cheats.h"
 #include "core/cheats/gateway_cheat.h"
+#include "common/switch_fault_trace.h"
 #include "core/core.h"
 #include "core/frontend/emu_window.h"
 #include "core/frontend/image_interface.h"
@@ -302,6 +304,7 @@ WoPlayMenuResult RunWoPlayMenu(Core::System& system, SettingsMenu& settings,
     };
     const auto initial_effects = effects();
     bool first_frame = true;
+    bool checkpoint_requested = false;
     bool room_page = false;
     while (!stop.load(std::memory_order_relaxed)) {
         padUpdate(&pad);
@@ -328,6 +331,11 @@ WoPlayMenuResult RunWoPlayMenu(Core::System& system, SettingsMenu& settings,
             LOG_ERROR(Frontend, "WoPlay pause menu graphics failed to initialize");
             result = WoPlayMenuResult::Unavailable;
             break;
+        }
+        if (!checkpoint_requested && !first_frame &&
+            std::chrono::steady_clock::now() - opened_at >= std::chrono::seconds{2}) {
+            checkpoint_requested = true;
+            renderer->CheckpointWhilePaused();
         }
         if (first_frame) {
             LOG_INFO(Frontend, "Presented WoPlay pause menu on the game's Vulkan device after {} ms",
@@ -402,6 +410,27 @@ WoPlayMenuResult RunWoPlayMenu(Core::System& system, SettingsMenu& settings,
                 }
                 LOG_INFO(Frontend, "Saved WoPlay slot {}", frame.index);
             } else {
+                // Comparison load for the dungeon fault. Ordinary loads keep the fast path.
+                // Only hold the override for this synchronous, validated restore.
+                constexpr u64 rebuild_buttons = HidNpadButton_ZL | HidNpadButton_ZR;
+                padUpdate(&pad);
+                const auto held = Common::SwitchDiagnostics::NeedsDungeonCompatibility(title_id)
+                                      ? padGetButtons(&pad) & rebuild_buttons : 0;
+                const bool rebuild = held == rebuild_buttons;
+                const bool compare = held == HidNpadButton_ZL;
+                if (rebuild) {
+                    // Retire submissions and detach the menu callbacks before dropping the device.
+                    renderer->BeginSwitchMenu();
+                    ShutdownWoPlayMenu();
+                }
+                Common::SwitchDiagnostics::rebuild_on_load = rebuild;
+                Common::SwitchDiagnostics::interpret_on_load = compare;
+                SCOPE_EXIT({
+                    Common::SwitchDiagnostics::rebuild_on_load = false;
+                    Common::SwitchDiagnostics::interpret_on_load = false;
+                });
+                LOG_INFO(Frontend, "[RF122] Restoring slot={} full_rebuild={} dyncom_compare={}",
+                         frame.index, rebuild, compare);
                 LoadSlot(system, path, restoring);
                 LOG_INFO(Frontend, "Loaded WoPlay slot {}", frame.index);
             }

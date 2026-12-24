@@ -593,6 +593,9 @@ if ("x86_64" IN_LIST ARCHITECTURE OR "arm64" IN_LIST ARCHITECTURE)
             arm/dynarmic/horizon_fastmem.cpp
             arm/dynarmic/horizon_fastmem.h
         )
+        # Only the Switch ALBW diagnostic hook needs Dynarmic's private IR headers.
+        set_property(SOURCE arm/dynarmic/arm_dynarmic.cpp APPEND PROPERTY INCLUDE_DIRECTORIES
+            "${CMAKE_SOURCE_DIR}/externals/dynarmic/externals/mcl/include")
         set_source_files_properties(arm/dynarmic/horizon_arena.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
     endif()
     target_link_libraries(citra_core PRIVATE dynarmic)

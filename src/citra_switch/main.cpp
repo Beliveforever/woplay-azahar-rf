@@ -32,6 +32,8 @@ namespace Core11::Cast { void stop(); }
 #undef MAKERESULT
 
 #include "common/switch_diagnostics.h"
+#include "common/switch_fault_trace.h"
+#include "common/switch_run_watch.h"
 #include "core/cheats/switch_files.h"
 #include "citra_switch/emu_window.h"
 #include "citra_switch/file_picker.h"
@@ -418,6 +420,12 @@ std::string ResolveBootTarget(int argc, char* argv[], const std::string& user_di
 } // namespace
 
 int main(int argc, char* argv[]) {
+    using BootClock = std::chrono::steady_clock;
+    const auto boot_start = BootClock::now();
+    const auto boot_ms = [&] {
+        return std::chrono::duration_cast<std::chrono::milliseconds>(
+                   BootClock::now() - boot_start).count();
+    };
 #ifdef AZAHAR_WOPLAY_MODULE
     if (!wo_open_game("azahar-rf")) {
         return 1;
@@ -582,6 +590,10 @@ int main(int argc, char* argv[]) {
     std::string session_error;
 #endif
 
+    auto& watch = Common::SwitchDiagnostics::run_watch;
+    std::atomic<bool> watch_enabled{false};
+    std::atomic<std::int64_t> menu_time{};
+    LOG_INFO(Frontend, "[RF122] Boot window/input ready {} ms", boot_ms());
     std::thread emu_thread([&] {
         Common::SetCurrentThreadName("EmuThread");
         Common::Horizon::PinCurrentThread(Common::Horizon::CoreEmu);
@@ -592,7 +604,10 @@ int main(int argc, char* argv[]) {
         LOG_INFO(Frontend, "Registered Switch software keyboard and default 3DS applets");
         {
             const Common::Horizon::CpuBoostScope boost;
+            const auto load_start = boot_ms();
             const auto res = system.Load(*emu_window, rom_path);
+            LOG_INFO(Frontend, "[RF122] Boot system.Load={} ms total={} ms status={}",
+                     boot_ms() - load_start, boot_ms(), static_cast<int>(res));
             if (res != Core::System::ResultStatus::Success) {
                 LOG_CRITICAL(Frontend, "Failed to load '{}' (error {})", rom_path,
                              static_cast<int>(res));
@@ -613,6 +628,8 @@ int main(int argc, char* argv[]) {
                 emu_done = true;
                 return;
             }
+            watch_enabled.store(Common::SwitchDiagnostics::faults.enabled,
+                                std::memory_order_release);
             load_ok = true;
 #ifdef AZAHAR_WOPLAY_MODULE
             wo_game_loaded();
@@ -620,6 +637,10 @@ int main(int argc, char* argv[]) {
             u64 program_id = 0;
             system.GetAppLoader().ReadProgramId(program_id);
             LOG_INFO(Frontend, "Loaded title {:016X}", program_id);
+#ifdef AZAHAR_WOPLAY_MODULE
+            LOG_INFO(Frontend, "[RF122] Vulkan cache policy=pause/exit, low memory trace={}",
+                     Common::SwitchDiagnostics::faults.enabled);
+#endif
             // Retail program IDs for Omega Ruby and Alpha Sapphire, including translated dumps.
             render_probe_enabled = program_id == 0x000400000011C400 ||
                                    program_id == 0x000400000011C500;
@@ -663,6 +684,9 @@ int main(int argc, char* argv[]) {
         auto last_hitch_report = last_report;
         while (!stop_requested.load(std::memory_order_relaxed)) {
             if (menu_open.load(std::memory_order_acquire)) {
+                watch.in_menu.store(true, std::memory_order_release);
+                LOG_INFO(Frontend, "[RF122] Menu acknowledged in {} ms",
+                         boot_ms() - menu_time.load(std::memory_order_relaxed));
                 Common::Hitches::NotePaused(true);
 #ifdef AZAHAR_WOPLAY_MODULE
                 wo_game_frame(0);
@@ -683,6 +707,7 @@ int main(int argc, char* argv[]) {
 #endif
                 Common::Hitches::NotePaused(false);
                 menu_open.store(false, std::memory_order_release);
+                watch.in_menu.store(false, std::memory_order_release);
                 [[maybe_unused]] const auto paused_stats = system.GetAndResetPerfStats();
                 last_report = last_slice_end = last_hitch_report = Clock::now();
 #ifdef AZAHAR_WOPLAY_MODULE
@@ -694,6 +719,8 @@ int main(int argc, char* argv[]) {
                 continue;
             }
             const auto status = system.RunLoop();
+            if (Common::SwitchDiagnostics::faults.enabled)
+                watch.slices.fetch_add(1, std::memory_order_relaxed);
 #ifdef AZAHAR_WOPLAY_MODULE
             wo_game_frame(status == Core::System::ResultStatus::Success);
 #endif
@@ -701,9 +728,13 @@ int main(int argc, char* argv[]) {
             const auto slice_time = std::chrono::duration_cast<std::chrono::milliseconds>(now - last_slice_end);
             last_slice_end = now;
             if (slice_time >= std::chrono::milliseconds(80) && now - last_hitch_report >= std::chrono::seconds(2)) {
-                LOG_WARNING(Frontend, "Slow emulation slice: {} ms (VBlank work {:.1f} ms, speed {:.0f}%)",
+                LOG_WARNING(Frontend, "[RF122] Slow emulation slice: {} ms (last VBlank work "
+                            "{:.1f} ms, CPU {:.1f} ms, speed {:.0f}%, GPU tick {}/{})",
                             slice_time.count(), system.frame_limiter.LastIntervalWork().count() / 1000.0,
-                            system.frame_limiter.GetEmulationSpeed() * 100.0);
+                            system.frame_limiter.LastIntervalCpu().count() / 1000.0,
+                            system.frame_limiter.GetEmulationSpeed() * 100.0,
+                            Common::SwitchDiagnostics::completed.load(),
+                            Common::SwitchDiagnostics::submitted.load());
                 last_hitch_report = now;
             }
 #ifdef AZAHAR_WOPLAY_MODULE
@@ -735,6 +766,13 @@ int main(int argc, char* argv[]) {
 
         stop_requested.store(true, std::memory_order_release);
 #ifdef AZAHAR_WOPLAY_MODULE
+        const auto& faults = Common::SwitchDiagnostics::faults;
+        if (faults.reads || faults.writes) {
+            LOG_ERROR(Frontend, "[RF122] Final faults reads={} writes={} first={:08X} last={:08X} "
+                      "pc={:08X} guard={}", faults.reads, faults.writes, faults.first, faults.last,
+                      faults.last_pc, faults.stopped);
+        }
+        Common::SwitchDiagnostics::faults.enabled = false;
         // The menu holds callbacks into the live Vulkan renderer.
         SwitchFrontend::ShutdownWoPlayMenu();
         SwitchFrontend::LogReturnHeap("before system shutdown");
@@ -757,8 +795,39 @@ int main(int argc, char* argv[]) {
     std::uint64_t previous_buttons = 0;
     auto next_gpu_report = std::chrono::steady_clock::now();
     std::uint64_t last_frame = 0;
+    Common::SwitchDiagnostics::FrameWatch progress;
+    bool first_swap = false, past_boot = false;
     while (appletMainLoop() && !emu_done.load(std::memory_order_acquire) &&
            !stop_requested.load(std::memory_order_acquire)) {
+        if (watch_enabled.load(std::memory_order_acquire) && load_ok) {
+            const auto frame = Common::SwitchDiagnostics::frames.load(std::memory_order_relaxed);
+            const bool paused = watch.in_menu.load(std::memory_order_acquire) ||
+                                SwitchFrontend::GameKeyboard::active.load(std::memory_order_relaxed);
+            const bool pending = menu_open.load(std::memory_order_acquire);
+            const auto action = progress.Poll(BootClock::now(), frame, paused, pending);
+            if (action.interrupt) {
+                const auto sample = watch.Request();
+                if (action.report) {
+                    LOG_WARNING(Frontend, "[RF122] Watch idle={} ms frame={} menu={} slices={} "
+                                "runs={} jit={} wake={} core={} thread={} entry={:08X} "
+                                "last_pc={:08X} budget={} translate={:08X} svc={:02X} in_svc={} "
+                                "GPU={}/{}", action.idle_ms, frame, pending, watch.slices.load(),
+                                sample.runs, sample.running, sample.running && sample.requested,
+                                sample.core, sample.thread, sample.entry, sample.pc, sample.cycles,
+                                watch.last_code.load(), watch.last_svc.load(), watch.in_svc.load(),
+                                Common::SwitchDiagnostics::completed.load(),
+                                Common::SwitchDiagnostics::submitted.load());
+                }
+            }
+            if (!first_swap && frame) {
+                first_swap = true;
+                LOG_INFO(Frontend, "[RF122] Boot first swap {} ms", boot_ms());
+            }
+            if (!past_boot && frame >= 120) {
+                past_boot = true;
+                LOG_INFO(Frontend, "[RF122] Boot frame 120 reached {} ms", boot_ms());
+            }
+        }
         if (Common::SwitchDiagnostics::Active() && load_ok && !menu_open &&
             !SwitchFrontend::GameKeyboard::active.load(std::memory_order_relaxed) &&
             std::chrono::steady_clock::now() >= next_gpu_report) {
@@ -810,6 +879,7 @@ int main(int argc, char* argv[]) {
             SwitchFrontend::UpdateInput({});
             release_menu_buttons = held;
             LOG_INFO(Frontend, "Settings requested via {}", shortcut_name);
+            menu_time.store(boot_ms(), std::memory_order_relaxed);
             menu_open.store(true, std::memory_order_release);
         }
         if (menu_open.load(std::memory_order_acquire)) {
@@ -911,6 +981,8 @@ int main(int argc, char* argv[]) {
     }
 
     stop_requested = true;
+    if (watch_enabled.load(std::memory_order_acquire))
+        watch.Request();
     if (emu_thread.joinable()) {
         emu_thread.join();
     }

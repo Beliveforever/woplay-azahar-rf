@@ -2497,8 +2497,8 @@ void SVC::CallSVC(u32 immediate) {
     }
 
     const FunctionDef* info = GetSVCInfo(immediate);
-    LOG_TRACE(Kernel_SVC, "calling {}", info->name);
     if (info) {
+        LOG_TRACE(Kernel_SVC, "calling {}", info->name);
         if (info->func) {
             CITRA_TRACE_SCOPE_DETAIL(info->name);
             system.GetRunningCore().GetTimer().AddTicks(info->cycles);

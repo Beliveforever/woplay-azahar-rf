@@ -319,6 +319,12 @@ private:
     PipelineCache pipeline_cache;
 
 public:
+#ifdef __SWITCH__
+    void CheckpointWhilePaused() {
+        pipeline_cache.CheckpointWhilePaused();
+    }
+#endif
+
     PipelineCache::SwitchCounts TakeSwitchCounts() {
         return pipeline_cache.TakeSwitchCounts();
     }
