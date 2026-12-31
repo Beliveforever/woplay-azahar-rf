@@ -61,6 +61,9 @@ public:
 
     /// Destroys an image made here and frees its part of the block
     void Destroy(VkImage image, ImagePlace& place);
+#ifdef __SWITCH__
+    void GetUsage(VkDeviceSize& used, VkDeviceSize& reserved);
+#endif
 
 private:
     struct Block {

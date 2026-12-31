@@ -5,8 +5,9 @@
 #include <algorithm>
 #include <chrono>
 #include <boost/serialization/unique_ptr.hpp>
+#include "common/switch_diagnostics.h"
 #include "common/archives.h"
-#ifdef __SWITCH__
+#ifdef RF_DUNGEON_DIAGNOSTIC
 #include "common/hash.h"
 #include "common/switch_fault_trace.h"
 #include "core/file_sys/ivfc_archive.h"
@@ -77,7 +78,7 @@ static void LogRead(const std::string& name, const char* how, u64 offset, u32 le
 }
 #endif
 
-#ifdef __SWITCH__
+#ifdef RF_DUNGEON_DIAGNOSTIC
 // Called on delivery, never from the storage worker. No extra SD reads or data retained.
 static void SampleIVFC(u64 offset, u32 requested, std::size_t bytes, u32 destination,
                        const u8* data) {
@@ -140,8 +141,8 @@ void File::Read(Kernel::HLERequestContext& ctx) {
         const auto read = backend->Read(offset, length, data.get());
 #ifdef __SWITCH__
         const auto elapsed = Clock::now() - started;
-        if (elapsed >= std::chrono::milliseconds{50}) {
-            LOG_WARNING(Frontend, "[RF122] FS sync read offset={:#x} bytes={} took {:.1f} ms",
+        if (elapsed >= std::chrono::milliseconds{50} && Common::SwitchDiagnostics::sync_read.Report()) {
+            LOG_WARNING(Frontend, "[RF123] FS sync read offset={:#x} bytes={} took {:.1f} ms",
                         offset, length, std::chrono::duration<double, std::milli>(elapsed).count());
         }
 #endif
@@ -152,7 +153,7 @@ void File::Read(Kernel::HLERequestContext& ctx) {
             // Never copy more than was requested, even if the backend reports more.
             const std::size_t read_size = std::min<std::size_t>(*read, length);
             buffer.Write(data.get(), 0, read_size);
-#ifdef __SWITCH__
+#ifdef RF_DUNGEON_DIAGNOSTIC
             if (Common::SwitchDiagnostics::faults.enabled &&
                 dynamic_cast<FileSys::IVFCFile*>(backend.get()))
                 SampleIVFC(offset, length, read_size, buffer.GetAddress(), data.get());
@@ -176,7 +177,7 @@ void File::Read(Kernel::HLERequestContext& ctx) {
         u64 offset;
         std::chrono::steady_clock::time_point pre_timer;
         bool cache_ready;
-#ifdef __SWITCH__
+#ifdef RF_DUNGEON_DIAGNOSTIC
         bool sample_ivfc{};
 #endif
 
@@ -201,7 +202,7 @@ void File::Read(Kernel::HLERequestContext& ctx) {
     async_data->length = length;
     async_data->offset = offset;
     async_data->cache_ready = backend->CacheReady(offset, length);
-#ifdef __SWITCH__
+#ifdef RF_DUNGEON_DIAGNOSTIC
     async_data->sample_ivfc = Common::SwitchDiagnostics::faults.enabled &&
                               dynamic_cast<FileSys::IVFCFile*>(backend.get());
 #endif
@@ -231,8 +232,8 @@ void File::Read(Kernel::HLERequestContext& ctx) {
                                      std::chrono::steady_clock::now() - async_data->pre_timer)
                                      .count();
 #ifdef __SWITCH__
-                if (time_took >= 50'000'000) {
-                    LOG_WARNING(Frontend, "[RF122] FS async read offset={:#x} bytes={}/{} took {:.1f} ms",
+                if (time_took >= 50'000'000 && Common::SwitchDiagnostics::async_read.Report()) {
+                    LOG_WARNING(Frontend, "[RF123] FS async read offset={:#x} bytes={}/{} took {:.1f} ms",
                                 async_data->offset, async_data->read_size, async_data->length,
                                 time_took / 1e6);
                 }
@@ -262,7 +263,7 @@ void File::Read(Kernel::HLERequestContext& ctx) {
                 rb.Push<u32>(0);
             } else {
                 async_data->buffer->Write(async_data->data.get(), 0, async_data->read_size);
-#ifdef __SWITCH__
+#ifdef RF_DUNGEON_DIAGNOSTIC
                 if (async_data->sample_ivfc)
                     SampleIVFC(async_data->offset, async_data->length, async_data->read_size,
                                async_data->buffer->GetAddress(), async_data->data.get());

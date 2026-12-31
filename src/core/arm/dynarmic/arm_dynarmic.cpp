@@ -47,7 +47,7 @@
 #include "core/hle/kernel/vm_manager.h"
 #include "core/memory.h"
 
-#ifdef __SWITCH__
+#ifdef RF_DUNGEON_DIAGNOSTIC
 #include "core/arm/dynarmic/dungeon_probe.h"
 #endif
 
@@ -67,7 +67,7 @@ public:
         : parent(parent), svc_context(parent.system), memory(parent.memory) {}
     ~DynarmicUserCallbacks() = default;
 
-#ifdef __SWITCH__
+#ifdef RF_DUNGEON_DIAGNOSTIC
     bool PreCodeReadHook(bool thumb, VAddr pc, Dynarmic::A32::IREmitter& ir) override {
         // Keep the cold startup out of the resource instrumentation. On CST
         // restore a fresh JIT is created and the probe is armed immediately.
@@ -82,7 +82,7 @@ public:
         if (!Common::SwitchDiagnostics::faults.enabled)
             return false;
         if (retries++ < 8) {
-            LOG_WARNING(Frontend, "[RF122] Zero-cycle self-link core={} pc={:08X} op={:08X} "
+            LOG_WARNING(Frontend, "[RF123] Zero-cycle self-link core={} pc={:08X} op={:08X} "
                         "retry without probe", parent.GetID(), pc, memory.Read32OrNullopt(pc).value_or(0));
         }
         return true;
@@ -91,13 +91,13 @@ public:
 
     std::optional<std::uint32_t> MemoryReadCode(VAddr vaddr) override {
         const auto word = memory.Read32OrNullopt(vaddr);
-#ifdef __SWITCH__
+#ifdef RF_DUNGEON_DIAGNOSTIC
         if (Common::SwitchDiagnostics::faults.enabled) {
             Common::SwitchDiagnostics::run_watch.last_code.store(vaddr, std::memory_order_relaxed);
             // Passive observation only. This PC must not get an IR callback.
             if (vaddr == 0x001E12D0 && word && !reported_map_pc) {
                 reported_map_pc = true;
-                LOG_INFO(Frontend, "[RF122] Map translation core={} pc=001E12D0 op={:08X}",
+                LOG_INFO(Frontend, "[RF123] Map translation core={} pc=001E12D0 op={:08X}",
                          parent.GetID(), *word);
             }
         }
@@ -471,7 +471,7 @@ public:
     ARM_Dynarmic& parent;
     Kernel::SVCContext svc_context;
     Memory::MemorySystem& memory;
-#ifdef __SWITCH__
+#ifdef RF_DUNGEON_DIAGNOSTIC
     DungeonProbe probe{parent, memory, parent.jit};
     bool reported_map_pc{};
     u32 retries{};
@@ -483,12 +483,26 @@ public:
 /// state, which mean the same for every core and in every run.
 class DynarmicCodeCache final : public Dynarmic::CodeCache {
 public:
-    explicit DynarmicCodeCache(JitCodeCache& store_, const CP15State& cp15_state)
-        : store{store_}, cp15_base{reinterpret_cast<u64>(&cp15_state)} {}
+    DynarmicCodeCache(JitCodeCache& store_, const CP15State& cp15_state, u32 core_id_)
+        : store{store_}, cp15_base{reinterpret_cast<u64>(&cp15_state)}, core_id{core_id_} {}
 
     std::span<const std::byte> Lookup(std::uint64_t location, std::size_t index) override {
         return store.Lookup(location, index);
     }
+
+    std::optional<std::uint64_t> RecordId(std::span<const std::byte> record) const override {
+        return store.RecordId(record);
+    }
+
+#ifdef __SWITCH__
+    void ReportPlacement(std::size_t reused, std::size_t placed, std::size_t bytes,
+                         std::size_t clears) override {
+        if (Common::SwitchDiagnostics::Active()) {
+            LOG_INFO(Frontend, "JIT core={} reused={} placed={} code_kib={} clears={}", core_id,
+                     reused, placed, bytes / 1024, clears);
+        }
+    }
+#endif
 
     void Store(std::uint64_t location, std::span<const std::byte> block) override {
         store.Store(location, block);
@@ -511,6 +525,7 @@ public:
 private:
     JitCodeCache& store;
     u64 cp15_base;
+    [[maybe_unused]] u32 core_id;
 };
 
 ARM_Dynarmic::ARM_Dynarmic(Core::System& system_, Memory::MemorySystem& memory_, u32 core_id_,
@@ -591,18 +606,20 @@ void ARM_Dynarmic::Run() {
                 word = memory.Read32OrNullopt(*process, aligned_pc);
             }
         }
-        LOG_INFO(Frontend, "[RF122] JIT yield core={} thread={} pc={:08X} lr={:08X} "
+        LOG_INFO(Frontend, "[RF123] JIT yield core={} thread={} pc={:08X} lr={:08X} "
                  "remaining={} halt={:08X} word_addr={:08X} word={:08X} valid={} thumb={}",
                  GetID(), Common::SwitchDiagnostics::guest_thread, pc, GetReg(14),
                  GetTimer().GetDowncount(), halted, aligned_pc, word.value_or(0), word.has_value(),
                  (GetCPSR() & 0x20) != 0);
     }
+#ifdef RF_DUNGEON_DIAGNOSTIC
     if ((halted & ~yield_bit) == static_cast<u32>(DungeonProbe::stop)) [[unlikely]] {
         cb->probe.Compare(system);
     }
+#endif
     if (halted & static_cast<u32>(Dynarmic::HaltReason::MemoryAbort)) [[unlikely]] {
         const auto& regs = jit->Regs();
-        LOG_ERROR(Frontend, "[RF122] JIT memory abort core={} pc={:08X} lr={:08X} sp={:08X} "
+        LOG_ERROR(Frontend, "[RF123] JIT memory abort core={} pc={:08X} lr={:08X} sp={:08X} "
                   "r0={:08X} r1={:08X} r2={:08X} writes={}", GetID(), regs[15], regs[14],
                   regs[13], regs[0], regs[1], regs[2], Common::SwitchDiagnostics::faults.writes);
     }
@@ -875,7 +892,7 @@ std::unique_ptr<Dynarmic::A32::Jit> ARM_Dynarmic::MakeJit() {
     config.callbacks = cb.get();
     if (!code_cache) {
         if (JitCodeCache* const store = system.GetJitCodeCache()) {
-            code_cache = std::make_unique<DynarmicCodeCache>(*store, cp15_state);
+            code_cache = std::make_unique<DynarmicCodeCache>(*store, cp15_state, GetID());
         }
     }
     config.code_cache = code_cache.get();
@@ -975,10 +992,9 @@ std::unique_ptr<Dynarmic::A32::Jit> ARM_Dynarmic::MakeJit() {
     if (Common::SwitchDiagnostics::faults.enabled) {
         Common::SwitchDiagnostics::ConfigureDungeonJit(config);
         fold_read_only_loads = config.fold_read_only_loads;
-        LOG_INFO(Frontend, "[RF122] ARM core={} resource probe pin={} fold={} disk={} precise={} compare={}",
+        LOG_INFO(Frontend, "[RF123] ARM core={} compatibility pin={} fold={} disk={} precise={}",
                  GetID(), config.pin_guest_registers, config.fold_read_only_loads,
-                 config.code_cache != nullptr, config.check_halt_on_memory_access,
-                 Common::SwitchDiagnostics::faults.interpret);
+                 config.code_cache != nullptr, config.check_halt_on_memory_access);
     }
 #endif
     config.processor_id = GetID();

@@ -81,7 +81,7 @@ class DungeonProbe {
         const u32 size = static_cast<u32>(tail.size());
         for (u32 i = count > size ? count - size : 0; i < count; ++i) {
             const auto& s = tail[i % size];
-            LOG_INFO(Frontend, "[RF122] path {} pc={:08X} op={:08X} r0-3={:08X} {:08X} {:08X} "
+            LOG_INFO(Frontend, "[RF123] path {} pc={:08X} op={:08X} r0-3={:08X} {:08X} {:08X} "
                      "{:08X} lr={:08X}", i, s.pc, s.op, s.r0, s.r1, s.r2, s.r3, s.lr);
         }
     }
@@ -114,7 +114,7 @@ class DungeonProbe {
                 break;
             values += fmt::format(" {:08X}", *value);
         }
-        LOG_INFO(Frontend, "[RF122] snapshot #{} {} base={:08X}{}", attempts, label, addr,
+        LOG_INFO(Frontend, "[RF123] snapshot #{} {} base={:08X}{}", attempts, label, addr,
                  values.empty() ? " unavailable" : values);
     }
 
@@ -128,7 +128,7 @@ class DungeonProbe {
         if (pc == variable_call || pc == fixed_call) {
             alloc = {.site = pc, .heap = arm.GetReg(1), .size = r0};
             if (attempts <= 6) {
-                LOG_INFO(Frontend, "[RF122] alloc call #{} pc={:08X} target=0010CEE0 size={:#x} "
+                LOG_INFO(Frontend, "[RF123] alloc call #{} pc={:08X} target=0010CEE0 size={:#x} "
                          "r1={:08X} r2={:08X} r3={:08X} sp={:08X} lr={:08X} r5={:08X} "
                          "r6={:08X} dyncom={}", attempts, pc, r0, alloc.heap, arm.GetReg(2),
                          arm.GetReg(3), arm.GetReg(13), arm.GetReg(14), arm.GetReg(5),
@@ -141,7 +141,7 @@ class DungeonProbe {
             alloc.complete = true;
             alloc.result = r0;
             if (attempts <= 6 || !r0) {
-                LOG_INFO(Frontend, "[RF122] alloc return #{} pc={:08X} result={:08X} "
+                LOG_INFO(Frontend, "[RF123] alloc return #{} pc={:08X} result={:08X} "
                          "r1={:08X} r2={:08X} r3={:08X} lr={:08X} dyncom={}",
                          attempts, pc, r0, arm.GetReg(1), arm.GetReg(2), arm.GetReg(3),
                          arm.GetReg(14), slow);
@@ -156,7 +156,7 @@ class DungeonProbe {
         const auto n = trace.recent.size();
         for (u64 i = end > n ? end - n : 0; i < end; ++i) {
             const auto& s = trace.recent[i % n];
-            LOG_INFO(Frontend, "[RF122] recent IVFC #{} offset={:#x} bytes={}/{} dst={:08X} "
+            LOG_INFO(Frontend, "[RF123] recent IVFC #{} offset={:#x} bytes={}/{} dst={:08X} "
                      "sample={} first={:016X} last={:016X}", i, s.offset, s.bytes,
                      s.requested, s.destination, s.sample, s.first_hash, s.last_hash);
         }
@@ -188,14 +188,14 @@ class DungeonProbe {
                     std::string code;
                     for (u32 at = start; at < start + 0x40; at += 4)
                         code += fmt::format(" {:08X}", Word(at));
-                    LOG_INFO(Frontend, "[RF122] resource code {:08X}{}", start, code);
+                    LOG_INFO(Frontend, "[RF123] resource code {:08X}{}", start, code);
                 }
                 Snapshot("allocator-code", allocator, 48);
                 Snapshot("allocator-code-next", allocator + 0xC0, 48);
             }
             if (attempts <= 6) {
                 Snapshot("resource-args", args, 15);
-                LOG_INFO(Frontend, "[RF122] DungeonWind2.szs #{} core={} compare={} direct={} "
+                LOG_INFO(Frontend, "[RF123] DungeonWind2.szs #{} core={} compare={} direct={} "
                          "sp={:08X} name={:08X} owner={:08X} args={:08X} "
                          "arg_words={:08X} {:08X} {:08X} {:08X} r2={:08X} r3={:08X}",
                          attempts, cpu.GetID(), compare, direct, sp, name, owner, args,
@@ -210,7 +210,7 @@ class DungeonProbe {
             const u32 obj = cpu.GetReg(0);
             if (!active || cpu.GetReg(13) != stack) {
                 if (!obj && ++misses <= 3)
-                    LOG_ERROR(Frontend, "[RF122] unmatched null return sp={:08X} r6={:08X}",
+                    LOG_ERROR(Frontend, "[RF123] unmatched null return sp={:08X} r6={:08X}",
                               cpu.GetReg(13), cpu.GetReg(6));
                 return;
             }
@@ -219,12 +219,12 @@ class DungeonProbe {
             if (++returned <= 6 || !obj) {
                 const auto dst = DirectWord(obj, 0x58);
                 const auto capacity = DirectWord(obj, 0x5C);
-                LOG_INFO(Frontend, "[RF122] resource return #{} obj={:08X} dst={:08X} capacity={} "
+                LOG_INFO(Frontend, "[RF123] resource return #{} obj={:08X} dst={:08X} capacity={} "
                          "owner={:08X} dyncom_steps={} samples={}", attempts, obj, dst.value_or(0),
                          capacity.value_or(0), owner, steps, count);
                 const char* state = !alloc.site ? "unobserved" : !alloc.complete ? "no-return" :
                                     !alloc.result ? "null" : "non-null";
-                LOG_INFO(Frontend, "[RF122] creation #{} allocation={} site={:08X} size={:#x} "
+                LOG_INFO(Frontend, "[RF123] creation #{} allocation={} site={:08X} size={:#x} "
                          "heap={:08X} result={:08X} object={:08X} fields_valid={}",
                          attempts, state, alloc.site, alloc.size, alloc.heap, alloc.result, obj,
                          dst.has_value() && capacity.has_value());
@@ -326,7 +326,7 @@ public:
             const u32 next = slow.GetPC();
             if (attempts <= 6 && next != pc + 4 && (in_scope(pc) || in_scope(next)) &&
                 transfers++ < 32) {
-                LOG_INFO(Frontend, "[RF122] DynCom transfer #{} step={} pc={:08X} next={:08X} "
+                LOG_INFO(Frontend, "[RF123] DynCom transfer #{} step={} pc={:08X} next={:08X} "
                          "r0={:08X} r1={:08X} lr={:08X}", attempts, steps, pc, next,
                          slow.GetReg(0), slow.GetReg(1), slow.GetReg(14));
             }
@@ -343,7 +343,7 @@ public:
         // Only JIT CPUs run in this mode. Release the temporary single-step translations.
         slow.ClearInstructionCache();
         if (attempts <= 6 || !cpu.GetReg(0))
-            LOG_INFO(Frontend, "[RF122] DynCom {} steps={} pc={:08X} op={:08X} r0={:08X}",
+            LOG_INFO(Frontend, "[RF123] DynCom {} steps={} pc={:08X} op={:08X} r0={:08X}",
                      reason, steps, cpu.GetPC(), Word(cpu.GetPC()), cpu.GetReg(0));
     }
 };

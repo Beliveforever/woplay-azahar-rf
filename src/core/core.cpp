@@ -981,10 +981,12 @@ System::ResultStatus System::Init(Frontend::EmuWindow& emu_window,
     const bool dungeon_compat = Common::SwitchDiagnostics::NeedsDungeonCompatibility(loading_title_id);
     Common::SwitchDiagnostics::faults = {
         .enabled = dungeon_compat,
+#ifdef RF_DUNGEON_DIAGNOSTIC
         .interpret = dungeon_compat && Common::SwitchDiagnostics::interpret_on_load,
+#endif
         .restored = save_state_status == SaveStateStatus::LOADING};
     if (dungeon_compat) {
-        LOG_INFO(Frontend, "[RF122] Dungeon compatibility title={:016X} jit={} restore={} reuse_hw={}",
+        LOG_INFO(Frontend, "[RF123] Dungeon compatibility title={:016X} jit={} restore={} reuse_hw={}",
                  loading_title_id, Settings::values.use_cpu_jit.GetValue(),
                  save_state_status == SaveStateStatus::LOADING, reusing_hw);
     }
@@ -1248,7 +1250,7 @@ void System::Shutdown(bool is_deserializing) {
     // caches, Cubeb audio sink, 274 MiB SharedBacking, Timing, CustomTexManager) so loading a
     // state doesn't pay ~1.5s+ of teardown, Cubeb reopen, and shader/pipeline cache rebuilds.
     const bool reuse_hw =
-#ifdef __SWITCH__
+#ifdef RF_DUNGEON_DIAGNOSTIC
         !Common::SwitchDiagnostics::rebuild_on_load &&
 #endif
         is_deserializing && memory && timing && gpu && custom_tex_manager &&

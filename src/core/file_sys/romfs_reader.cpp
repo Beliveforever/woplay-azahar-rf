@@ -8,6 +8,7 @@
 #include <cryptopp/aes.h>
 #include <cryptopp/modes.h>
 #include "common/archives.h"
+#include "common/switch_diagnostics.h"
 #include "common/logging/log.h"
 #include "core/file_sys/archive_artic.h"
 #include "core/file_sys/archive_backend.h"
@@ -36,8 +37,8 @@ std::size_t DirectRomFSReader::ReadFile(std::size_t offset, std::size_t length, 
         const auto requested = length;
         length = file->ReadAtBytes(buffer, requested, offset);
 #ifdef __SWITCH__
-        if (length != requested) {
-            LOG_ERROR(Service_FS, "[RF122] RomFS short read offset={:#x} got={} expected={}",
+        if (length != requested && Common::SwitchDiagnostics::short_read.Report()) {
+            LOG_ERROR(Service_FS, "[RF123] RomFS short read offset={:#x} got={} expected={}",
                       offset, length, requested);
         }
 #endif
@@ -72,8 +73,8 @@ std::size_t DirectRomFSReader::ReadFile(std::size_t offset, std::size_t length, 
             bytes = file->ReadAtBytes(fetched.data(), page_size, page);
         }
 #ifdef __SWITCH__
-        if (bytes != page_size) {
-            LOG_ERROR(Service_FS, "[RF122] RomFS short page offset={:#x} got={} expected={}",
+        if (bytes != page_size && Common::SwitchDiagnostics::short_read.Report()) {
+            LOG_ERROR(Service_FS, "[RF123] RomFS short page offset={:#x} got={} expected={}",
                       page, bytes, page_size);
         }
 #endif

@@ -276,6 +276,9 @@ void RasterizerVulkan::TickFrame() {
     runtime.FreeRetired();
     ++frame_count;
 #ifdef __SWITCH__
+    if (frame_count % 600 == 0) {
+        pipeline_cache.LogMemoryUsage();
+    }
     if (depth_trace_frames != 0 &&
         (depth_trace.size() >= DEPTH_TRACE_MAX_BYTES || frame_count >= depth_trace_deadline ||
          (depth_trace_drew_this_frame && --depth_trace_frames == 0))) {

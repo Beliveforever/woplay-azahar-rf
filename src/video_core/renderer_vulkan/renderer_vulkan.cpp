@@ -834,6 +834,7 @@ void RendererVulkan::PresentSwitchMenu(const u32* rgba, u32 width, u32 height) {
 }
 
 void RendererVulkan::EndSwitchMenu() {
+    rasterizer.EndPause();
     scheduler.Finish();
     restore_switch_game_frame = true;
     NotifyScreenChanged();

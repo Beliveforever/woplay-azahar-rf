@@ -593,7 +593,7 @@ int main(int argc, char* argv[]) {
     auto& watch = Common::SwitchDiagnostics::run_watch;
     std::atomic<bool> watch_enabled{false};
     std::atomic<std::int64_t> menu_time{};
-    LOG_INFO(Frontend, "[RF122] Boot window/input ready {} ms", boot_ms());
+    LOG_INFO(Frontend, "[RF123] Boot window/input ready {} ms", boot_ms());
     std::thread emu_thread([&] {
         Common::SetCurrentThreadName("EmuThread");
         Common::Horizon::PinCurrentThread(Common::Horizon::CoreEmu);
@@ -606,7 +606,7 @@ int main(int argc, char* argv[]) {
             const Common::Horizon::CpuBoostScope boost;
             const auto load_start = boot_ms();
             const auto res = system.Load(*emu_window, rom_path);
-            LOG_INFO(Frontend, "[RF122] Boot system.Load={} ms total={} ms status={}",
+            LOG_INFO(Frontend, "[RF123] Boot system.Load={} ms total={} ms status={}",
                      boot_ms() - load_start, boot_ms(), static_cast<int>(res));
             if (res != Core::System::ResultStatus::Success) {
                 LOG_CRITICAL(Frontend, "Failed to load '{}' (error {})", rom_path,
@@ -638,7 +638,7 @@ int main(int argc, char* argv[]) {
             system.GetAppLoader().ReadProgramId(program_id);
             LOG_INFO(Frontend, "Loaded title {:016X}", program_id);
 #ifdef AZAHAR_WOPLAY_MODULE
-            LOG_INFO(Frontend, "[RF122] Vulkan cache policy=pause/exit, low memory trace={}",
+            LOG_INFO(Frontend, "[RF123] Vulkan cache policy=pause/exit, low memory trace={}",
                      Common::SwitchDiagnostics::faults.enabled);
 #endif
             // Retail program IDs for Omega Ruby and Alpha Sapphire, including translated dumps.
@@ -685,7 +685,7 @@ int main(int argc, char* argv[]) {
         while (!stop_requested.load(std::memory_order_relaxed)) {
             if (menu_open.load(std::memory_order_acquire)) {
                 watch.in_menu.store(true, std::memory_order_release);
-                LOG_INFO(Frontend, "[RF122] Menu acknowledged in {} ms",
+                LOG_INFO(Frontend, "[RF123] Menu acknowledged in {} ms",
                          boot_ms() - menu_time.load(std::memory_order_relaxed));
                 Common::Hitches::NotePaused(true);
 #ifdef AZAHAR_WOPLAY_MODULE
@@ -728,7 +728,7 @@ int main(int argc, char* argv[]) {
             const auto slice_time = std::chrono::duration_cast<std::chrono::milliseconds>(now - last_slice_end);
             last_slice_end = now;
             if (slice_time >= std::chrono::milliseconds(80) && now - last_hitch_report >= std::chrono::seconds(2)) {
-                LOG_WARNING(Frontend, "[RF122] Slow emulation slice: {} ms (last VBlank work "
+                LOG_WARNING(Frontend, "[RF123] Slow emulation slice: {} ms (last VBlank work "
                             "{:.1f} ms, CPU {:.1f} ms, speed {:.0f}%, GPU tick {}/{})",
                             slice_time.count(), system.frame_limiter.LastIntervalWork().count() / 1000.0,
                             system.frame_limiter.LastIntervalCpu().count() / 1000.0,
@@ -768,7 +768,7 @@ int main(int argc, char* argv[]) {
 #ifdef AZAHAR_WOPLAY_MODULE
         const auto& faults = Common::SwitchDiagnostics::faults;
         if (faults.reads || faults.writes) {
-            LOG_ERROR(Frontend, "[RF122] Final faults reads={} writes={} first={:08X} last={:08X} "
+            LOG_ERROR(Frontend, "[RF123] Final faults reads={} writes={} first={:08X} last={:08X} "
                       "pc={:08X} guard={}", faults.reads, faults.writes, faults.first, faults.last,
                       faults.last_pc, faults.stopped);
         }
@@ -794,6 +794,7 @@ int main(int argc, char* argv[]) {
     bool keyboard_was_open = false;
     std::uint64_t previous_buttons = 0;
     auto next_gpu_report = std::chrono::steady_clock::now();
+    auto next_heap_report = next_gpu_report;
     std::uint64_t last_frame = 0;
     Common::SwitchDiagnostics::FrameWatch progress;
     bool first_swap = false, past_boot = false;
@@ -808,7 +809,7 @@ int main(int argc, char* argv[]) {
             if (action.interrupt) {
                 const auto sample = watch.Request();
                 if (action.report) {
-                    LOG_WARNING(Frontend, "[RF122] Watch idle={} ms frame={} menu={} slices={} "
+                    LOG_WARNING(Frontend, "[RF123] Watch idle={} ms frame={} menu={} slices={} "
                                 "runs={} jit={} wake={} core={} thread={} entry={:08X} "
                                 "last_pc={:08X} budget={} translate={:08X} svc={:02X} in_svc={} "
                                 "GPU={}/{}", action.idle_ms, frame, pending, watch.slices.load(),
@@ -821,11 +822,11 @@ int main(int argc, char* argv[]) {
             }
             if (!first_swap && frame) {
                 first_swap = true;
-                LOG_INFO(Frontend, "[RF122] Boot first swap {} ms", boot_ms());
+                LOG_INFO(Frontend, "[RF123] Boot first swap {} ms", boot_ms());
             }
             if (!past_boot && frame >= 120) {
                 past_boot = true;
-                LOG_INFO(Frontend, "[RF122] Boot frame 120 reached {} ms", boot_ms());
+                LOG_INFO(Frontend, "[RF123] Boot frame 120 reached {} ms", boot_ms());
             }
         }
         if (Common::SwitchDiagnostics::Active() && load_ok && !menu_open &&
@@ -833,11 +834,21 @@ int main(int argc, char* argv[]) {
             std::chrono::steady_clock::now() >= next_gpu_report) {
             // No Vulkan calls from the input thread, including during a GPU stall.
             const auto frame = Common::SwitchDiagnostics::frames.load();
-            LOG_INFO(Frontend, "RF frame={} delta={} GPU tick={}/{} memory={}/{} MiB heap={} MiB "
+            // mallinfo takes the allocator lock and walks every free chunk.
+            // Keep it off the five-second progress path.
+            const auto now = std::chrono::steady_clock::now();
+            if (now >= next_heap_report) {
+                const auto heap_mib = Common::GetHorizonHeapInUse() >> 20;
+                const auto elapsed = std::chrono::steady_clock::now() - now;
+                LOG_INFO(Frontend, "RF heap={} MiB scan_us={}", heap_mib,
+                         std::chrono::duration_cast<std::chrono::microseconds>(elapsed).count());
+                next_heap_report = now + std::chrono::seconds(60);
+            }
+            LOG_INFO(Frontend, "RF frame={} delta={} GPU tick={}/{} memory={}/{} MiB "
                      "textures pending={} freed={} save writes={} bytes={}", frame, frame >= last_frame ? frame - last_frame : 0,
                      Common::SwitchDiagnostics::completed.load(), Common::SwitchDiagnostics::submitted.load(),
                      Common::GetHorizonMemoryUsed() >> 20, Common::GetHorizonMemoryTotal() >> 20,
-                     Common::GetHorizonHeapInUse() >> 20, Common::SwitchDiagnostics::retired.load(),
+                     Common::SwitchDiagnostics::retired.load(),
                      Common::SwitchDiagnostics::released.load(), Common::SwitchDiagnostics::writes.load(),
                      Common::SwitchDiagnostics::bytes.load());
             last_frame = frame;

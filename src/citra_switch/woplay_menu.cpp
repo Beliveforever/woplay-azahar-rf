@@ -332,7 +332,7 @@ WoPlayMenuResult RunWoPlayMenu(Core::System& system, SettingsMenu& settings,
             result = WoPlayMenuResult::Unavailable;
             break;
         }
-        if (!checkpoint_requested && !first_frame &&
+        if (!checkpoint_requested && !first_frame && frame.action == WoNone &&
             std::chrono::steady_clock::now() - opened_at >= std::chrono::seconds{2}) {
             checkpoint_requested = true;
             renderer->CheckpointWhilePaused();
@@ -410,6 +410,7 @@ WoPlayMenuResult RunWoPlayMenu(Core::System& system, SettingsMenu& settings,
                 }
                 LOG_INFO(Frontend, "Saved WoPlay slot {}", frame.index);
             } else {
+#ifdef RF_DUNGEON_DIAGNOSTIC
                 // Comparison load for the dungeon fault. Ordinary loads keep the fast path.
                 // Only hold the override for this synchronous, validated restore.
                 constexpr u64 rebuild_buttons = HidNpadButton_ZL | HidNpadButton_ZR;
@@ -429,8 +430,9 @@ WoPlayMenuResult RunWoPlayMenu(Core::System& system, SettingsMenu& settings,
                     Common::SwitchDiagnostics::rebuild_on_load = false;
                     Common::SwitchDiagnostics::interpret_on_load = false;
                 });
-                LOG_INFO(Frontend, "[RF122] Restoring slot={} full_rebuild={} dyncom_compare={}",
+                LOG_INFO(Frontend, "[RF123] Restoring slot={} full_rebuild={} dyncom_compare={}",
                          frame.index, rebuild, compare);
+#endif
                 LoadSlot(system, path, restoring);
                 LOG_INFO(Frontend, "Loaded WoPlay slot {}", frame.index);
             }

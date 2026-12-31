@@ -8,6 +8,7 @@
 #include <mutex>
 #include <string>
 #include <utility>
+#include "common/switch_diagnostics.h"
 #include "common/assert.h"
 #include "common/checked.h"
 #include "common/hitch_tracker.h"
@@ -440,8 +441,8 @@ void Scheduler::Wait(u64 tick) {
 #ifdef __SWITCH__
     if (start != Clock::time_point{}) {
         const auto elapsed = Clock::now() - start;
-        if (elapsed >= std::chrono::milliseconds{50}) {
-            LOG_WARNING(Frontend, "[RF122] Vulkan wait tick={} took {:.1f} ms", tick,
+        if (elapsed >= std::chrono::milliseconds{50} && Common::SwitchDiagnostics::vulkan_wait.Report()) {
+            LOG_WARNING(Frontend, "[RF123] Vulkan wait tick={} took {:.1f} ms", tick,
                         std::chrono::duration<double, std::milli>(elapsed).count());
         }
     }

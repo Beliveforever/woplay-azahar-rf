@@ -323,6 +323,9 @@ public:
     void CheckpointWhilePaused() {
         pipeline_cache.CheckpointWhilePaused();
     }
+    void EndPause() {
+        pipeline_cache.EndPause();
+    }
 #endif
 
     PipelineCache::SwitchCounts TakeSwitchCounts() {

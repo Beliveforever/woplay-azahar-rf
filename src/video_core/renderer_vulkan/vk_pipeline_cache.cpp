@@ -5,6 +5,7 @@
 #include <algorithm>
 #ifdef __SWITCH__
 #include "video_core/renderer_vulkan/switch_cache_recovery.h"
+#include "common/switch_diagnostics.h"
 #endif
 #include <cstddef>
 #include <cstdio>
@@ -41,6 +42,10 @@
 #include "video_core/renderer_vulkan/pica_to_vk.h"
 #include "video_core/renderer_vulkan/vk_descriptor_update_queue.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
+#ifdef __SWITCH__
+#include "video_core/renderer_vulkan/vk_image_memory.h"
+#include <vk_mem_alloc.h>
+#endif
 #include "video_core/renderer_vulkan/vk_pipeline_cache.h"
 #include "video_core/renderer_vulkan/vk_render_manager.h"
 #include "video_core/renderer_vulkan/vk_scheduler.h"
@@ -374,7 +379,8 @@ bool PipelineCache::WriteDriverCacheFile(const std::string& path,
         if (file.WriteBytes(&header, sizeof(header)) != sizeof(header) ||
             file.WriteBytes(driver_identity.data(), driver_identity.size()) !=
                 driver_identity.size() ||
-            file.WriteBytes(driver_data.data(), driver_data.size()) != driver_data.size()) {
+            file.WriteBytes(driver_data.data(), driver_data.size()) != driver_data.size() ||
+            !file.Flush() || !file.Close()) {
             LOG_ERROR(Render_Vulkan, "Error during pipeline cache write");
             return false;
         }
@@ -436,11 +442,15 @@ void PipelineCache::BuildLayout() {
 }
 
 PipelineCache::~PipelineCache() {
+    DrainPipelineWorkers();
+    SaveDriverPipelineDiskCache();
+}
+
+void PipelineCache::DrainPipelineWorkers() {
+    shader_workers.WaitForRequests();
     pipeline_workers.WaitForRequests();
     urgent_pipeline_workers.WaitForRequests();
     EndOptimizerWork();
-    shader_workers.WaitForRequests();
-    SaveDriverPipelineDiskCache();
 }
 
 void PipelineCache::EndOptimizerWork() {
@@ -465,6 +475,7 @@ void PipelineCache::LoadCache(const std::atomic_bool& stop_loading,
                               const VideoCore::DiskResourceLoadCallback& callback) {
     // Loading has all cores; what is still being built when the game starts is held back
     SetBackgroundBuildsThrottled(false);
+    DrainPipelineWorkers();
     const bool flag_set = SetCacheLoadFlag(GetProgramID());
 #ifdef AZAHAR_WOPLAY_MODULE
     const auto driver_start = std::chrono::steady_clock::now();
@@ -476,7 +487,7 @@ void PipelineCache::LoadCache(const std::atomic_bool& stop_loading,
     LoadDiskCache(stop_loading, callback);
 #ifdef AZAHAR_WOPLAY_MODULE
     using Ms = std::chrono::milliseconds;
-    LOG_INFO(Frontend, "[RF122] Vulkan startup driver={} ms shaders={} ms",
+    LOG_INFO(Frontend, "[RF123] Vulkan startup driver={} ms shaders={} ms",
              std::chrono::duration_cast<Ms>(shaders_start - driver_start).count(),
              std::chrono::duration_cast<Ms>(std::chrono::steady_clock::now() - shaders_start).count());
 #endif
@@ -510,15 +521,19 @@ void PipelineCache::SwitchCache(u64 title_id, const std::atomic_bool& stop_loadi
 
     SetBackgroundBuildsThrottled(false);
     SCOPE_EXIT({ SetBackgroundBuildsThrottled(true); });
+    // Recorded draws may still build pipelines on the scheduler thread. Finish
+    // them before draining compilers, changing cache policy or replacing the handle.
+    renderpass_cache.EndRendering();
+    scheduler.Finish();
+    DrainPipelineWorkers();
+    current_pipeline = nullptr;
+    current_pipeline_cache = nullptr;
+    scheduler.MakeDirty(StateFlags::Pipeline | StateFlags::DescriptorSets);
     const bool flag_set = SetCacheLoadFlag(title_id);
-
-#ifdef AZAHAR_WOPLAY_MODULE
-    // A queued checkpoint must finish against the title and handle it was scheduled for.
-    if (checkpoint_pending.load()) {
-        pipeline_workers.WaitForRequests();
-    }
-    unsaved_pipelines = 0;
+#ifdef __SWITCH__
+    retry_checkpoint = false;
 #endif
+    unsaved_pipelines = 0;
     // Save current driver cache, if one was loaded, update program ID and load the new driver cache
     if (curr_disk_cache) {
         SaveDriverPipelineDiskCache();
@@ -725,12 +740,12 @@ void PipelineCache::LoadDriverPipelineDiskCache(
     driver_cache_stored_size = driver_data.size();
 }
 
-void PipelineCache::SaveDriverPipelineDiskCache() {
+bool PipelineCache::SaveDriverPipelineDiskCache(std::unique_lock<std::mutex>* pause_lock) try {
     std::scoped_lock lock{driver_cache_mutex};
 
     // Save Vulkan pipeline cache
     if (!DiskCacheEnabled(GetProgramID()) || !driver_pipeline_cache) {
-        return;
+        return false;
     }
 
     // One file per title and driver
@@ -745,8 +760,11 @@ void PipelineCache::SaveDriverPipelineDiskCache() {
     const auto export_start = std::chrono::steady_clock::now();
 #endif
     const auto cache_data = device.getPipelineCacheData(*driver_pipeline_cache);
+    if (pause_lock) {
+        pause_lock->unlock();
+    }
 #ifdef AZAHAR_WOPLAY_MODULE
-    LOG_INFO(Frontend, "[RF122] Vulkan cache export {} KiB in {} ms, previous {} KiB",
+    LOG_INFO(Frontend, "[RF123] Vulkan cache export {} KiB in {} ms, previous {} KiB",
              cache_data.size() / 1024, std::chrono::duration_cast<std::chrono::milliseconds>(
                  std::chrono::steady_clock::now() - export_start).count(),
              driver_cache_stored_size / 1024);
@@ -754,17 +772,17 @@ void PipelineCache::SaveDriverPipelineDiskCache() {
     if (cache_data.size() == driver_cache_stored_size) {
         LOG_INFO(Render_Vulkan, "The driver's pipeline cache is as stored ({} KB): not written",
                  cache_data.size() / 1024);
-        return;
+        return true;
     }
     const auto write_start = std::chrono::steady_clock::now();
     const bool written = WriteDriverCacheFile(cache_file_path, cache_data);
 #ifdef AZAHAR_WOPLAY_MODULE
-    LOG_INFO(Frontend, "[RF122] Vulkan cache write ok={} in {} ms", written,
+    LOG_INFO(Frontend, "[RF123] Vulkan cache write ok={} in {} ms", written,
              std::chrono::duration_cast<std::chrono::milliseconds>(
                  std::chrono::steady_clock::now() - write_start).count());
 #endif
     if (!written) {
-        return;
+        return false;
     }
     // A title's first file for this driver: the files of drivers not used lately go
     if (driver_cache_stored_size == 0) {
@@ -777,6 +795,11 @@ void PipelineCache::SaveDriverPipelineDiskCache() {
                  std::chrono::steady_clock::now() - write_start)
                  .count());
     driver_cache_stored_size = cache_data.size();
+    return true;
+} catch (const std::exception& e) {
+    // Export can fail on allocation or device errors, including during shutdown.
+    LOG_ERROR(Render_Vulkan, "Vulkan driver cache save failed: {}", e.what());
+    return false;
 }
 
 void PipelineCache::NoteNewPipeline() {
@@ -786,26 +809,67 @@ void PipelineCache::NoteNewPipeline() {
 }
 
 #ifdef __SWITCH__
+// The decoder owns the pipeline maps. Image blocks are allocated outside VMA.
+// Neither count includes driver-private allocations.
+void PipelineCache::LogMemoryUsage() const {
+    if (!curr_disk_cache || !Common::SwitchDiagnostics::Active()) {
+        return;
+    }
+    const VkPhysicalDeviceMemoryProperties* properties{};
+    const auto allocator = instance.GetAllocator();
+    vmaGetMemoryProperties(allocator, &properties);
+    VmaBudget budgets[VK_MAX_MEMORY_HEAPS]{};
+    vmaGetHeapBudgets(allocator, budgets);
+    VkDeviceSize used{}, reserved{}, image_used{}, image_reserved{};
+    for (u32 i = 0; i < properties->memoryHeapCount; ++i) {
+        used += budgets[i].statistics.allocationBytes;
+        reserved += budgets[i].statistics.blockBytes;
+    }
+    if (auto* images = instance.Images()) {
+        images->GetUsage(image_used, image_reserved);
+    }
+    using namespace Common::SwitchDiagnostics;
+    LOG_INFO(Frontend, "[RF123] Vulkan title={:016X} pipelines={} new={} "
+             "VMA={}/{} KiB images={}/{} KiB waits(present/decoder/vk)={}/{}/{} "
+             "reads(slow_sync/slow_async/short)={}/{}/{}",
+             GetProgramID(), curr_disk_cache->PipelineCount(), unsaved_pipelines,
+             used >> 10, reserved >> 10, image_used >> 10, image_reserved >> 10,
+             present_wait.count.load(), decoder_wait.count.load(), vulkan_wait.count.load(),
+             sync_read.count.load(), async_read.count.load(), short_read.count.load());
+}
+
 void PipelineCache::CheckpointWhilePaused() {
     if (!curr_disk_cache || !DiskCacheEnabled(GetProgramID()) || checkpoint_pending.load()) {
         return;
     }
     const auto optimized = curr_disk_cache->TakeOptimizedPipelines(0, 1);
-    if (!optimized && !unsaved_pipelines) {
+    if (!optimized && !unsaved_pipelines && !retry_checkpoint) {
         return;
     }
-    LOG_INFO(Frontend, "[RF122] Paused Vulkan checkpoint new={} optimized={}",
-             unsaved_pipelines, optimized);
+    LOG_INFO(Frontend, "[RF123] Paused Vulkan checkpoint new={} optimized={} retry={}",
+             unsaved_pipelines, optimized, retry_checkpoint);
+    // New requests after resume accumulate independently of this batch. A failed
+    // or cancelled snapshot needs a full retry even when no new pipelines arrive.
     unsaved_pipelines = 0;
+    retry_checkpoint = true;
+    {
+        std::scoped_lock lock{pause_mutex};
+        allow_export = true;
+    }
     checkpoint_pending.store(true);
     pipeline_workers.QueueWork([this] {
         SCOPE_EXIT({ checkpoint_pending.store(false); });
-        try {
-            SaveDriverPipelineDiskCache();
-        } catch (const std::exception& e) {
-            LOG_ERROR(Frontend, "[RF122] Paused Vulkan checkpoint failed: {}", e.what());
+        std::unique_lock lock{pause_mutex};
+        if (!allow_export) {
+            return;
         }
+        retry_checkpoint = !SaveDriverPipelineDiskCache(&lock);
     });
+}
+
+void PipelineCache::EndPause() {
+    std::scoped_lock lock{pause_mutex};
+    allow_export = false;
 }
 #endif
 
@@ -838,12 +902,6 @@ void PipelineCache::SaveDriverPipelineDiskCacheWhenDue() {
 void PipelineCache::LoadDiskCache(const std::atomic_bool& stop_loading,
                                   const VideoCore::DiskResourceLoadCallback& callback) {
 
-    // Pipelines of the caches that go may still be on the workers' lists, and shaders of
-    // theirs on the shader workers' (which write into the caches as well)
-    shader_workers.WaitForRequests();
-    pipeline_workers.WaitForRequests();
-    urgent_pipeline_workers.WaitForRequests();
-    EndOptimizerWork();
     disk_caches.clear();
     curr_disk_cache =
         disk_caches.emplace_back(std::make_shared<ShaderDiskCache>(*this, GetProgramID()));
@@ -860,15 +918,6 @@ void PipelineCache::SwitchDiskCache(u64 title_id, const std::atomic_bool& stop_l
     if (curr_disk_cache && curr_disk_cache->GetProgramID() == title_id) {
         return;
     }
-
-    // Caches are dropped below, and with them their pipelines, which the workers may still
-    // have on their lists. What the optimizer has not begun of them is taken off its list
-    // here, before the title's own stored pipelines are read and come onto it: those stay
-    // there, and are built in one piece while the game runs.
-    shader_workers.WaitForRequests();
-    pipeline_workers.WaitForRequests();
-    urgent_pipeline_workers.WaitForRequests();
-    EndOptimizerWork();
 
     // Search for an existing manager
     size_t new_pos = 0;

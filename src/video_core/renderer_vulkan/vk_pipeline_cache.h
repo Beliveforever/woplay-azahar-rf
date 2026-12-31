@@ -77,6 +77,8 @@ public:
 #ifdef __SWITCH__
     // Called with the game paused and the decoder drained.
     void CheckpointWhilePaused();
+    void EndPause();
+    void LogMemoryUsage() const;
 #endif
 
     /// Binds a pipeline using the provided information
@@ -186,7 +188,8 @@ private:
                                      const VideoCore::DiskResourceLoadCallback& callback = {});
 
     /// Stores the generated pipeline cache
-    void SaveDriverPipelineDiskCache();
+    bool SaveDriverPipelineDiskCache(std::unique_lock<std::mutex>* pause_lock = nullptr);
+    void DrainPipelineWorkers();
 
     /// A pipeline that is not in the caches on disk yet was requested
     void NoteNewPipeline();
@@ -278,7 +281,13 @@ private:
     u64 driver_key{};
     /// Pipelines requested since the driver's cache was last stored, and when the first came
 #ifdef __SWITCH__
+    // EndPause cancels queued exports or waits for just the Vulkan snapshot.
+    // The worker never holds this mutex while writing to the SD card.
+    std::mutex pause_mutex;
+    bool allow_export{};
     std::atomic_bool checkpoint_pending{};
+    // Published by the worker before it releases checkpoint_pending.
+    bool retry_checkpoint{};
 #endif
     u32 unsaved_pipelines{};
     std::chrono::steady_clock::time_point first_unsaved_pipeline{};

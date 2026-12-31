@@ -420,7 +420,7 @@ class GraphicsPipeline : public Common::AsyncHandle {
 public:
     /// With `parts` the pipeline is put together from parts shared with other pipelines
     explicit GraphicsPipeline(const Instance& instance, RenderManager& renderpass_cache,
-                              const PipelineInfo& info, vk::PipelineCache pipeline_cache,
+                              const PipelineInfo& info, const vk::UniquePipelineCache& pipeline_cache,
                               vk::PipelineLayout layout, std::array<Shader*, 3> stages,
                               Common::ThreadWorker* worker, PipelineParts* parts = nullptr,
                               Common::ThreadWorker* urgent_worker = nullptr);
@@ -458,7 +458,9 @@ private:
     /// The one to draw with
     std::atomic<VkPipeline> current{};
     vk::PipelineLayout pipeline_layout;
-    vk::PipelineCache pipeline_cache;
+    // The owner survives title changes. A reactivated shader cache must use
+    // the current handle, even when this pipeline was created before an applet.
+    const vk::UniquePipelineCache& pipeline_cache;
 
     PipelineInfo info;
     std::array<Shader*, 3> stages;

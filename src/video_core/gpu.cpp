@@ -2,6 +2,7 @@
 // Licensed under GPLv3 or any later version
 // Refer to the LICENSE.txt file included.
 
+#include "common/switch_diagnostics.h"
 #include "common/switch_render_diag.h"
 #include <algorithm>
 #include <bit>
@@ -1010,8 +1011,8 @@ void GPU::WaitForPresent() {
         std::chrono::steady_clock::now() - start);
     waited.nanoseconds.fetch_add(elapsed.count(), std::memory_order_relaxed);
 #ifdef __SWITCH__
-    if (elapsed >= std::chrono::milliseconds{50}) {
-        LOG_WARNING(Frontend, "[RF122] GPU decoder wait reason=present took {:.1f} ms",
+    if (elapsed >= std::chrono::milliseconds{50} && Common::SwitchDiagnostics::present_wait.Report()) {
+        LOG_WARNING(Frontend, "[RF123] GPU decoder wait reason=present took {:.1f} ms",
                     elapsed.count() / 1e6);
     }
 #endif
@@ -1056,8 +1057,8 @@ GPU::IdleToken GPU::WaitIdle(WaitReason reason) {
             std::chrono::steady_clock::now() - start);
         waited.nanoseconds.fetch_add(elapsed.count(), std::memory_order_relaxed);
 #ifdef __SWITCH__
-        if (elapsed >= std::chrono::milliseconds{50}) {
-            LOG_WARNING(Frontend, "[RF122] GPU decoder wait reason={} took {:.1f} ms",
+        if (elapsed >= std::chrono::milliseconds{50} && Common::SwitchDiagnostics::decoder_wait.Report()) {
+            LOG_WARNING(Frontend, "[RF123] GPU decoder wait reason={} took {:.1f} ms",
                         static_cast<u32>(reason), elapsed.count() / 1e6);
         }
 #endif

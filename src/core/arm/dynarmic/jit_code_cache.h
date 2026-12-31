@@ -52,6 +52,12 @@ public:
     /// until the next call to Store.
     std::span<const std::byte> Lookup(u64 location, std::size_t index);
 
+    // Only for a span just returned by Lookup. Compaction happens during Load
+    // before the first lookup. Store appends, so offsets survive vector growth.
+    std::size_t RecordId(std::span<const std::byte> record) const {
+        return static_cast<std::size_t>(record.data() - data.data());
+    }
+
     /// Keeps a block for the location.
     void Store(u64 location, std::span<const std::byte> block);
 

@@ -1591,7 +1591,7 @@ void MemorySystem::UnregisterPageTable(std::shared_ptr<PageTable> page_table) {
     }
 }
 
-#ifdef __SWITCH__
+#ifdef RF_DUNGEON_DIAGNOSTIC
 // Read only mapped words in the executable segment. Never call the guest memory
 // fault handler recursively or touch MMIO while recording an exception.
 static void LogDungeonInstructions(Core::System& system, u32 pc, bool read) {
@@ -1619,7 +1619,7 @@ static void LogDungeonInstructions(Core::System& system, u32 pc, bool read) {
             }
             code += fmt::format(" {:08X}", *word);
         }
-        LOG_ERROR(HW_Memory, "[RF122] {} guest words start={:08X} pc={:08X} cpsr={:08X}{}",
+        LOG_ERROR(HW_Memory, "[RF123] {} guest words start={:08X} pc={:08X} cpsr={:08X}{}",
                   label, start, pc, cpu.GetCPSR(), code);
     };
     // The PC exposed in a memory callback may still point to a block boundary.
@@ -1645,6 +1645,7 @@ void MemorySystem::UnmappedAccess(const VAddr vaddr, const T value, bool read) {
         const auto decision = trace.Record(vaddr, pc, sizeof(T), read);
         detail = decision.detail;
         runaway = decision.runaway;
+#ifdef RF_DUNGEON_DIAGNOSTIC
         if (decision.snapshot && impl->system.KernelRunning()) {
             trace.reporting = true;
             SCOPE_EXIT({ trace.reporting = false; });
@@ -1652,11 +1653,12 @@ void MemorySystem::UnmappedAccess(const VAddr vaddr, const T value, bool read) {
             const auto context = Core::BuildExceptionReport(
                 impl->system, read ? Core::ExceptionType::UnmappedRead
                                    : Core::ExceptionType::UnmappedWrite);
-            LOG_ERROR(HW_Memory, "[RF122] First low {} addr={:08X} pc={:08X}\n{}",
+            LOG_ERROR(HW_Memory, "[RF123] First low {} addr={:08X} pc={:08X}\n{}",
                       read ? "read" : "write", vaddr, pc, context);
         }
+#endif
         if (decision.summary || runaway) {
-            LOG_ERROR(HW_Memory, "[RF122] Unmapped reads={} writes={} first={:08X} last={:08X} "
+            LOG_ERROR(HW_Memory, "[RF123] Unmapped reads={} writes={} first={:08X} last={:08X} "
                       "pc={:08X} contiguous={} stop={}", trace.reads, trace.writes, trace.first,
                       trace.last, pc, trace.next_write, runaway);
         }

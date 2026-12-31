@@ -419,6 +419,11 @@ public:
     /// if the last of them is `quiet_ms` back or more, or there are `many` of them; none
     /// otherwise. Counted anew after.
     u32 TakeOptimizedPipelines(s64 quiet_ms, u32 many);
+#ifdef __SWITCH__
+    std::size_t PipelineCount() const {
+        return graphics_pipelines.size();
+    }
+#endif
 
 private:
     std::vector<GraphicsPipeline*> loaded_cached_pipelines;

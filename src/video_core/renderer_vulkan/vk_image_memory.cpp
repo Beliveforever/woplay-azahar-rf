@@ -266,6 +266,14 @@ bool ImageMemory::Create(const VkImageCreateInfo& info, VkImage& image, ImagePla
     return true;
 }
 
+#ifdef __SWITCH__
+void ImageMemory::GetUsage(VkDeviceSize& used, VkDeviceSize& reserved) {
+    std::scoped_lock lock{mutex};
+    reserved = blocks.size() * BLOCK_SIZE;
+    used = reserved - free_bytes;
+}
+#endif
+
 void ImageMemory::Destroy(VkImage image, ImagePlace& place) {
     VULKAN_HPP_DEFAULT_DISPATCHER.vkDestroyImage(instance.GetDevice(), image, nullptr);
     std::scoped_lock lock{mutex};
